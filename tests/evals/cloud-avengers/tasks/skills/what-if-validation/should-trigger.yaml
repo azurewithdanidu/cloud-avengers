@@ -1,14 +1,16 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
 id: eval:skill/what-if-validation/should-trigger
-name: what-if-validation triggers on explicit request
-description: Validates what-if-validation triggers when directly requested.
+name: what-if-validation triggers on an implicit request
+description: Validates what-if-validation triggers from task wording alone; the prompt does not name the skill.
 tags:
   - smoke
   - trigger
   - skill-core
   - skill:what-if-validation
+  - agent:azure-deployer
+  - agent:deployment-validation
 inputs:
-  prompt: "Use the what-if-validation skill to run Azure what-if checks and flag risky changes."
+  prompt: "Before deploying, run the what-if for each Bicep group at subscription scope and stop if anything would be deleted."
 expected:
   should_trigger: true
 graders:
@@ -18,4 +20,3 @@ graders:
       skill_path: "skills/what-if-validation"
       mode: "positive"
     weight: 1.0
-

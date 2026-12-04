@@ -13,7 +13,7 @@ tags:
   - skill:aws-inventory-scan
   - agent:migration-project-manager
 inputs:
-  prompt: "Scan AWS account 535002891143 and produce the JSON inventory, architecture diagram, and dependency matrix"
+  prompt: "Scan AWS account 123456789012 and produce the JSON inventory, architecture diagram, and dependency matrix"
 expected:
   should_trigger: true
 graders:

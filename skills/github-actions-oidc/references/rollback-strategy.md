@@ -2,12 +2,14 @@
 
 ## Azure Functions — Slot Swap Rollback
 
+`RESOURCE_GROUP` is resolved earlier in the job from the compute group deployment's `resourceGroupName` output. Slots require a plan that supports them (not Flex Consumption); on Flex Consumption, redeploy the previous package instead.
+
 ```yaml
 - name: Rollback Function App
   if: failure()
   run: |
     az functionapp deployment slot swap \
-      --resource-group ${{ vars.RESOURCE_GROUP_NAME }} \
+      --resource-group "$RESOURCE_GROUP" \
       --name ${{ vars.FUNCTION_APP_NAME }} \
       --slot staging \
       --target-slot production
@@ -27,7 +29,7 @@ subscription scope, since each `main.<group>.bicep` creates the resource group i
     GROUP=${{ vars.FAILED_GROUP }}   # e.g. compute — the group that failed
     git show $PREV_SHA:outputs/bicep-templates/main.$GROUP.bicep > /tmp/main-$GROUP-prev.bicep
     az deployment sub create \
-      --location ${{ vars.LOCATION }} \
+      --location ${{ vars.AZURE_LOCATION }} \
       --template-file /tmp/main-$GROUP-prev.bicep \
       --parameters outputs/bicep-templates/parameters/${{ vars.ENV }}/$GROUP.bicepparam \
       --name "rollback-$GROUP-${{ github.run_id }}"

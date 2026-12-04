@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
+id: eval:skill/iac-transformation/should-trigger
+name: iac-transformation triggers on an implicit request
+description: Validates iac-transformation triggers from task wording alone; the prompt does not name the skill.
+tags:
+  - smoke
+  - trigger
+  - skill-core
+  - skill:iac-transformation
+  - agent:iac-transformation
+inputs:
+  prompt: "Convert this CloudFormation SAM template into grouped AVM-based Bicep files and validate them."
+expected:
+  should_trigger: true
+graders:
+  - type: trigger
+    name: skill-activates
+    config:
+      skill_path: "skills/iac-transformation"
+      mode: "positive"
+    weight: 1.0

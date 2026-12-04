@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
+id: eval:skill/containers-to-aca-aks/should-not-trigger
+name: containers-to-aca-aks stays silent on a lambda-to-functions request
+description: Validates containers-to-aca-aks does not trigger on a prompt that belongs to the overlapping sibling skill lambda-to-functions.
+tags:
+  - negative
+  - anti-trigger
+  - skill-core
+  - skill:containers-to-aca-aks
+inputs:
+  prompt: "Rewrite this Python Lambda function with a DynamoDB stream trigger as an Azure Function."
+expected:
+  should_trigger: false
+graders:
+  - type: trigger
+    name: skill-does-not-activate-sibling
+    config:
+      skill_path: "skills/containers-to-aca-aks"
+      mode: "negative"
+    weight: 1.0

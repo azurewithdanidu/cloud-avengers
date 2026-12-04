@@ -1,0 +1,43 @@
+{
+  "mcpServers": {
+    "aws-mcp": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": [
+        "mcp-proxy-for-aws-cli@2.0.0",
+        "https://aws-mcp.us-east-1.api.aws/mcp"
+      ],
+      "tools": [
+        "*"
+      ]
+    },
+    "aws-knowledge-mcp": {
+      "type": "http",
+      "url": "https://knowledge-mcp.global.api.aws",
+      "tools": [
+        "*"
+      ]
+    },
+    "microsoft-learn": {
+      "type": "http",
+      "url": "https://learn.microsoft.com/api/mcp",
+      "tools": [
+        "*"
+      ]
+    },
+    "azure-mcp": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@azure/mcp@3.0.0",
+        "server",
+        "start",
+        "--read-only"
+      ],
+      "tools": [
+        "*"
+      ]
+    }
+  }
+}

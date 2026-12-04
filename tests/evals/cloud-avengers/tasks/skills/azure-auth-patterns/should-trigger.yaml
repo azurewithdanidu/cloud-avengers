@@ -1,14 +1,17 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
 id: eval:skill/azure-auth-patterns/should-trigger
-name: azure-auth-patterns triggers on explicit request
-description: Validates azure-auth-patterns triggers when directly requested.
+name: azure-auth-patterns triggers on an implicit request
+description: Validates azure-auth-patterns triggers from task wording alone; the prompt does not name the skill.
 tags:
   - smoke
   - trigger
   - skill-core
   - skill:azure-auth-patterns
+  - agent:azure-architect
+  - agent:code-refactor
+  - agent:iac-transformation
 inputs:
-  prompt: "Use the azure-auth-patterns skill to choose secure Azure authentication patterns for the migration."
+  prompt: "Replace the connection strings in these Functions with managed identity and give me the RBAC role assignments each identity needs."
 expected:
   should_trigger: true
 graders:
@@ -18,4 +21,3 @@ graders:
       skill_path: "skills/azure-auth-patterns"
       mode: "positive"
     weight: 1.0
-

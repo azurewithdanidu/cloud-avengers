@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/eval.schema.json
 name: cloud-avengers-smoke-testing-eval
-description: Skill-level eval suite for smoke-testing.
+description: Skill-level eval suite for smoke-testing (implicit positive trigger and sibling negative trigger).
 skill: smoke-testing
 version: "1.0"
 config:
@@ -16,4 +16,4 @@ metrics:
     description: smoke-testing trigger correctness.
 tasks:
   - "../../tasks/skills/smoke-testing/should-trigger.yaml"
-
+  - "../../tasks/skills/smoke-testing/should-not-trigger.yaml"

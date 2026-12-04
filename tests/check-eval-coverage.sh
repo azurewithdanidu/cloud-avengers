@@ -1,72 +1,81 @@
 #!/usr/bin/env bash
-# Check that every changed skill/agent file has at least one corresponding eval task
-# Usage: bash tests/check-eval-coverage.sh
-# Called by eval.yml on PRs to dev
+# Check that every changed skill or agent file has at least one eval task tagged
+# skill:<name> or agent:<name>, and that every new skill directory ships an eval.yaml.
+# Usage: bash tests/check-eval-coverage.sh [<base-ref>]
+#   <base-ref> defaults to $EVAL_COVERAGE_BASE, then origin/$GITHUB_BASE_REF, then origin/dev.
+# Called by eval.yml on PRs (checkout must use fetch-depth: 0 so the base ref exists).
+# Exits 1 when coverage is missing or the diff base cannot be resolved in CI.
 
 set -euo pipefail
 
 EVALS_DIR="tests/evals/cloud-avengers"
-PASS=0
-FAIL=0
-MISSING=()
+BASE_REF="${1:-${EVAL_COVERAGE_BASE:-}}"
+if [[ -z "$BASE_REF" ]]; then
+  if [[ -n "${GITHUB_BASE_REF:-}" ]]; then
+    BASE_REF="origin/${GITHUB_BASE_REF}"
+  else
+    BASE_REF="origin/dev"
+  fi
+fi
 
-# Get changed SKILL.md files only (not scripts) relative to repo root
-CHANGED_SKILLS=$(git diff --name-only origin/dev...HEAD -- 'skills/**/SKILL.md' 2>/dev/null || \
-                 git diff --name-only HEAD~1 -- 'skills/**/SKILL.md' 2>/dev/null || true)
-CHANGED_AGENTS=$(git diff --name-only origin/dev...HEAD -- 'agents/*.agent.md' 2>/dev/null || \
-                 git diff --name-only HEAD~1 -- 'agents/*.agent.md' 2>/dev/null || true)
-
-if [[ -z "$CHANGED_SKILLS" && -z "$CHANGED_AGENTS" ]]; then
-  echo "No skill/agent files changed — coverage check skipped"
+if ! git rev-parse --verify --quiet "${BASE_REF}^{commit}" > /dev/null; then
+  if [[ -n "${GITHUB_BASE_REF:-}" ]]; then
+    git fetch --no-tags --quiet origin "${GITHUB_BASE_REF}:refs/remotes/origin/${GITHUB_BASE_REF}" || true
+  fi
+fi
+if ! git rev-parse --verify --quiet "${BASE_REF}^{commit}" > /dev/null; then
+  if [[ -n "${CI:-}" ]]; then
+    echo "❌ Cannot resolve diff base '$BASE_REF'. Use actions/checkout with fetch-depth: 0."
+    exit 1
+  fi
+  echo "⚠️  Diff base '$BASE_REF' not found locally; nothing to compare (local run only)."
   exit 0
 fi
 
-echo "Checking eval coverage for changed skills/agents..."
+CHANGED=$(git diff --name-only "${BASE_REF}...HEAD" -- 'skills/*/SKILL.md' 'agents/*.agent.md')
+# Include uncommitted local edits when run outside CI.
+if [[ -z "${CI:-}" ]]; then
+  CHANGED=$(printf '%s\n%s\n%s\n' "$CHANGED" \
+    "$(git diff --name-only HEAD -- 'skills/*/SKILL.md' 'agents/*.agent.md')" \
+    "$(git ls-files --others --exclude-standard -- 'skills/*/SKILL.md' 'agents/*.agent.md')" | sort -u)
+fi
 
-while IFS= read -r skill_file; do
-  [[ -z "$skill_file" ]] && continue
-  # Extract skill name from path (skills/<skill-name>/SKILL.md)
-  skill_name=$(echo "$skill_file" | cut -d'/' -f2)
+PASS=0
+MISSING=()
 
-  # Look for an eval task tagged with this skill
-  FOUND=$(grep -RIl -- "skill:${skill_name}" "$EVALS_DIR" 2>/dev/null | wc -l)
-
-  if [[ "$FOUND" -gt 0 ]]; then
-    echo "  ✅ $skill_file — eval coverage found"
-    ((PASS++))
+while IFS= read -r file; do
+  [[ -z "$file" || ! -f "$file" ]] && continue
+  case "$file" in
+    skills/*/SKILL.md)
+      name=$(echo "$file" | cut -d'/' -f2)
+      tag="skill:${name}"
+      if [[ ! -f "$EVALS_DIR/skills/${name}/eval.yaml" ]]; then
+        echo "  ❌ $file: missing $EVALS_DIR/skills/${name}/eval.yaml"
+        MISSING+=("$file")
+        continue
+      fi
+      ;;
+    agents/*.agent.md)
+      name=$(basename "$file" .agent.md)
+      tag="agent:${name}"
+      ;;
+    *) continue ;;
+  esac
+  if grep -RIlq -- "- ${tag}\$" "$EVALS_DIR/tasks" 2>/dev/null; then
+    echo "  ✅ $file: eval coverage found ($tag)"
+    PASS=$((PASS + 1))
   else
-    echo "  ⚠️  $skill_file — no eval task found (add a task tagged skill:${skill_name})"
-    MISSING+=("$skill_file")
-    ((FAIL++))
+    echo "  ❌ $file: no eval task tagged $tag"
+    MISSING+=("$file")
   fi
-done <<< "$CHANGED_SKILLS"
-
-while IFS= read -r agent_file; do
-  [[ -z "$agent_file" ]] && continue
-  # Extract agent name from path (agents/<agent-name>.agent.md)
-  agent_name=$(basename "$agent_file" .agent.md)
-
-  # Look for an eval task tagged with this agent
-  FOUND=$(grep -RIl -- "agent:${agent_name}" "$EVALS_DIR" 2>/dev/null | wc -l)
-
-  if [[ "$FOUND" -gt 0 ]]; then
-    echo "  ✅ $agent_file — eval coverage found"
-    ((PASS++))
-  else
-    echo "  ⚠️  $agent_file — no eval task found (add a task tagged agent:${agent_name})"
-    MISSING+=("$agent_file")
-    ((FAIL++))
-  fi
-done <<< "$CHANGED_AGENTS"
+done <<< "$CHANGED"
 
 echo ""
-echo "Coverage: $PASS covered, $FAIL missing"
+echo "Coverage: $PASS covered, ${#MISSING[@]} missing (base: $BASE_REF)"
 
 if [[ ${#MISSING[@]} -gt 0 ]]; then
   echo ""
-  echo "Missing eval coverage for:"
-  printf '  - %s\n' "${MISSING[@]}"
-  echo ""
-  echo "Add eval tasks in $EVALS_DIR/ tagged with skill:<skill-name> or agent:<agent-name>."
-  echo "This is a warning only — not blocking merge."
+  echo "Add eval tasks in $EVALS_DIR/tasks/ tagged skill:<skill-name> or agent:<agent-name>,"
+  echo "an eval.yaml under $EVALS_DIR/skills/<skill-name>/, and scorecard rows."
+  exit 1
 fi

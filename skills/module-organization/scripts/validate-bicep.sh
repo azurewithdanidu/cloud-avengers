@@ -4,6 +4,8 @@
 # Usage: validate-bicep.sh [--bicep-root <path>] [--environment <dev|staging|prod>] [--location <region>] [--subscription <id>]
 #
 # --environment is optional. If omitted, what-if dry runs are skipped (syntax-only).
+# Syntax-only runs use the Azure CLI (`az bicep`) when present, otherwise the standalone
+# Bicep CLI (`bicep`). What-if always needs the Azure CLI. Nothing is deployed.
 # --location is required when --environment is supplied (subscription-scope what-if).
 # There is no single main.bicep — every main.<group>.bicep is validated independently.
 # Exits 1 if any check fails.
@@ -38,6 +40,21 @@ fi
 SUB_ARGS=()
 [[ -n "$SUBSCRIPTION" ]] && SUB_ARGS=(--subscription "$SUBSCRIPTION")
 
+if command -v az >/dev/null 2>&1; then
+  HAVE_AZ=1
+  BICEP_CLI="az bicep"
+  bicep_restore() { az bicep restore --file "$1" --force; }
+  bicep_build()   { az bicep build --file "$1" --stdout; }
+elif command -v bicep >/dev/null 2>&1; then
+  HAVE_AZ=0
+  BICEP_CLI="bicep"
+  bicep_restore() { bicep restore "$1" --force; }
+  bicep_build()   { bicep build "$1" --stdout; }
+else
+  echo "ERROR: Neither the Azure CLI (az) nor the Bicep CLI (bicep) is on PATH."
+  exit 1
+fi
+
 ERRORS=0
 
 pass() { echo "  [PASS] $1"; }
@@ -47,10 +64,10 @@ fail() { echo "  [FAIL] $1"; ERRORS=$((ERRORS + 1)); }
 echo ""
 echo "==> Restoring AVM module cache for ${#GROUP_FILES[@]} group file(s)"
 for gf in "${GROUP_FILES[@]}"; do
-  if az bicep restore --file "$gf" --force 2>&1; then
-    pass "az bicep restore — $(basename "$gf")"
+  if bicep_restore "$gf" 2>&1; then
+    pass "$BICEP_CLI restore — $(basename "$gf")"
   else
-    fail "az bicep restore failed for $(basename "$gf")"
+    fail "$BICEP_CLI restore failed for $(basename "$gf")"
   fi
 done
 
@@ -59,10 +76,11 @@ echo ""
 echo "==> Building (syntax-checking) every main.*.bicep group file"
 for gf in "${GROUP_FILES[@]}"; do
   fname=$(basename "$gf")
-  if az bicep build --file "$gf" &>/dev/null; then
+  if build_err=$(bicep_build "$gf" 2>&1 >/dev/null); then
     pass "$fname"
   else
     fail "$fname"
+    printf '%s\n' "$build_err"
   fi
 done
 
@@ -70,6 +88,10 @@ done
 if [[ -n "$ENVIRONMENT" ]]; then
   if [[ -z "$LOCATION" ]]; then
     echo "ERROR: --location is required when --environment is supplied (subscription-scope what-if)."
+    exit 1
+  fi
+  if [[ "$HAVE_AZ" -ne 1 ]]; then
+    echo "ERROR: --environment (what-if) requires the Azure CLI (az) on PATH."
     exit 1
   fi
 
@@ -105,11 +127,14 @@ if [[ -n "$ENVIRONMENT" ]]; then
           --location "$LOCATION" \
           --template-file "$group_bicep" \
           --parameters "$pf" \
+          --no-pretty-print \
           --output json \
           "${SUB_ARGS[@]}"); then
         fail "what-if failed for $group_name"
         continue
       fi
+      # The CLI returns changes at the top level; normalise to .properties.changes.
+      WHATIF_OUT=$(echo "$WHATIF_OUT" | jq 'if (.properties.changes? | type) == "array" then . elif (.changes? | type) == "array" then . + {properties: ((.properties // {}) + {changes: .changes})} else . end' 2>/dev/null || echo "$WHATIF_OUT")
 
       if echo "$WHATIF_OUT" | jq -e '
         (.properties.changes | type == "array") and

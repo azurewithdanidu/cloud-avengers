@@ -1,18 +1,14 @@
-# Step 5 — Cost Validation
+# Step 5: Cost (informational)
 
-Requires: [Step 4 — Performance Validation](04-performance-validation.md) passed.
+Requires: [Step 4: Performance](04-performance-validation.md).
 
-```bash
-az consumption usage list \
-  --billing-period-name $(az billing period list --query "[0].name" -o tsv) \
-  --query "[?resourceGroup=='$RESOURCE_GROUP'].[instanceName,pretaxCost,currency]" \
-  --output table
-```
+Actual spend does not exist minutes after deployment, so Phase 4 checks configuration, not invoices.
 
-- [ ] Actual cost ≤ projected cost + 20% (within first month)
-- [ ] No unexpected resource types incurring charges
-- [ ] Consumption-plan Functions not charged when idle
-- [ ] Storage lifecycle policies applied (Hot → Cool after 30 days)
+- [ ] List each deployed resource's SKU or plan (from the resource listing in Step 2) next to the SKU in `outputs/azure-architecture-output/cost-comparison.md`; flag mismatches.
+- [ ] No resource types that the design does not include.
+- [ ] Storage lifecycle policies applied where the design requires them.
 
-Once all 5 steps pass, write the final report using
+Actual-versus-projected spend is a post-go-live task (for example `az consumption usage list` after the first billing period).
+
+Once all steps are done, write the report with
 [../references/validation-report-template.md](../references/validation-report-template.md).

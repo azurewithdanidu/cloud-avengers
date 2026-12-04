@@ -64,6 +64,8 @@ MEDIUM (3–5 weeks total):
 - EventBridge or SQS integration
 
 HIGH (6–10 weeks total):
+- Any resource listed in unmapped_resources (manual path)
+- Any data store that needs data migration larger than 100 GB
 - EKS/ECS clusters
 - Complex event-driven architecture
 - Large databases with replication
@@ -77,3 +79,17 @@ CRITICAL (10+ weeks total):
 - Custom CloudFormation constructs requiring re-engineering
 - Legacy application modernisation alongside migration
 ```
+
+## Script Default Tiers
+
+`scripts/score-complexity.{sh,ps1}` use these tiers when `assessment-report.md` has no Service Complexity Matrix. Keep this table and both scripts in sync (tests: `tests/unit/score-complexity.*`). Service keys written as CloudFormation types (`AWS::Lambda::Function`) match on the service segment, then the type segment.
+
+| Service | Default tier | Basis |
+|---|---|---|
+| Lambda | Medium | Never Low: every handler signature changes |
+| S3, SQS, SNS, CloudFront, Route 53 | Low | Minimal tiers above |
+| RDS, DynamoDB, ElastiCache, EventBridge, API Gateway, VPC | Medium | Standard tiers above |
+| Cognito, ECS, EKS, IAM | High | Container platforms and identity redesign |
+| Any other service, or any service with a resource in `unmapped_resources` | High | No default path; the script prints `UNMAPPED: <service>` to stderr |
+
+Critical is never a script default; assign it in the matrix when a CRITICAL condition above applies.

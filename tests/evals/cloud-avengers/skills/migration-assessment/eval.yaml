@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/eval.schema.json
 name: cloud-avengers-migration-assessment-eval
-description: Skill-level eval suite for migration-assessment.
+description: Skill-level eval suite for migration-assessment (implicit positive trigger and sibling negative trigger).
 skill: migration-assessment
 version: "1.0"
 config:
@@ -16,4 +16,4 @@ metrics:
     description: migration-assessment trigger correctness.
 tasks:
   - "../../tasks/skills/migration-assessment/should-trigger.yaml"
-
+  - "../../tasks/skills/migration-assessment/should-not-trigger.yaml"

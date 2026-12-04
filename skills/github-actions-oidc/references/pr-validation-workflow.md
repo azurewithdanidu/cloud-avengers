@@ -6,7 +6,7 @@ There is no single `main.bicep` — lint and what-if every grouped orchestrator 
 subscription-scope commands, since each one creates the resource group itself.
 
 ```yaml
-# .github/workflows/validate-pr.yml
+# outputs/github-workflows/validate-pr.yml (copy to .github/workflows/ in the application repository)
 on:
   pull_request:
     branches: [main]
@@ -41,7 +41,7 @@ jobs:
             group=$(basename "$f" .bicep | sed -E 's/^main\.//')
             echo "=== $group ===" >> what-if-output.txt
             az deployment sub what-if \
-              --location ${{ vars.LOCATION }} \
+              --location ${{ vars.AZURE_LOCATION }} \
               --template-file "$f" \
               --parameters "outputs/bicep-templates/parameters/dev/${group}.bicepparam" \
               2>&1 | tee -a what-if-output.txt

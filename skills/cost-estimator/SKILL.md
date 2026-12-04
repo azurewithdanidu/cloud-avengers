@@ -1,38 +1,38 @@
 ---
 name: cost-estimator
-description: Fetch real Azure Retail Prices API data (no auth) for any Azure service in the target architecture and emit defensible per-SKU costs into cost-comparison.md. Read before any cost output.
+description: 'Own outputs/azure-architecture-output/cost-comparison.md and its template, filling every Azure cost from live Azure Retail Prices API data (no auth) per SKU and region. Use when: writing or refreshing cost-comparison.md in Phase 2, looking up a current Azure unit price, or pricing pay-as-you-go versus reservation scenarios. DO NOT USE FOR: estimating the AWS baseline or egress, or modelling reservation break-even and ROI formulas (use cost-analysis, which this skill consumes).'
 ---
-
 
 # Cost Estimator Skill
 
 ## Purpose
 
-Replace hand-estimated costs in `outputs/azure-architecture-output/cost-comparison.md` with real SKU prices sourced directly from the Azure Retail Prices API for **any Azure service** in the target architecture. Every number in the output must trace back to an API-returned `retailPrice` field.
-
+Write `outputs/azure-architecture-output/cost-comparison.md`, the single cost artifact of Phase 2. Every Azure number must trace back to an API-returned `retailPrice`. AWS baseline, egress, reservation, break-even, and ROI numbers use the formulas in the `cost-analysis` skill.
 
 ## When to Use
 
-- After Phase 2 architecture design defines target Azure services and SKUs
-- Before writing `outputs/azure-architecture-output/cost-comparison.md`
-- When the cost-analysis skill needs live API prices to replace hand estimates
+- After `design-document.md` Section 3 lists the target Azure services and SKUs
+- When writing or refreshing `outputs/azure-architecture-output/cost-comparison.md`
+- When any Azure unit price must be API-verified
 - When a stakeholder asks for pay-as-you-go versus reservation cost scenarios
 
 ## Inputs
 
 | Path | Why it matters |
 |---|---|
-| `outputs/azure-architecture-output/design-document.md` | Section 10 defines target services, SKUs, regions, and expected usage metrics |
-| `outputs/aws-migration-artifacts/migration-assessment.md` | Traffic and scale assumptions used to derive request/hour counts |
-| `outputs/azure-architecture-output/cost-comparison.md` | Target file — prices are inserted here after API lookups |
+| `outputs/azure-architecture-output/design-document.md` | Section 3 and Section 10 define target services, SKUs, and usage assumptions |
+| Azure region (orchestrator input) | Required `armRegionName`; there is no default region |
+| `outputs/aws-migration-artifacts/assessment-report.md` | Traffic and scale assumptions used to derive request and hour counts |
+| `skills/cost-analysis/references/cost-formulas.md` | AWS baseline, egress, reservation, break-even, and ROI formulas |
 
 ## Process
 
-1. Read `design-document.md` Section 10 for the full list of Azure services and their target SKUs.
-2. For each service, run the **Universal Discovery Workflow** below to fetch live prices from the Azure Retail Prices API.
-3. Apply the **Handling Free Tiers and Tiered Pricing** rules where applicable.
-4. Calculate pay-as-you-go and reservation scenarios using the **Reserved Instance / Savings Plan Pricing** section.
-5. Write all prices with source evidence into `outputs/azure-architecture-output/cost-comparison.md` using the **Outputs** section as the template.
+1. Read `design-document.md` Sections 3 and 10 for the Azure services, SKUs, and usage assumptions.
+2. For each service, fetch live prices with `scripts/fetch-prices.sh` (or `.ps1`), Azure MCP `pricing`, or the Universal Discovery Workflow below.
+3. Apply the free-tier and tiered-pricing rules.
+4. Fetch `Reservation` rows for eligible services.
+5. Get AWS baseline, egress, break-even, and ROI numbers using the `cost-analysis` formulas.
+6. Write `cost-comparison.md` using [references/cost-comparison-template.md](references/cost-comparison-template.md), the only template for this file.
 
 ---
 ## Azure Retail Prices API
@@ -170,13 +170,15 @@ The following services have **no billable meter** in the API. Record them as `$0
 - **Azure Managed Identity** — system-assigned and user-assigned
 - **Azure RBAC** — role assignments
 - **Azure Policy** — policy definitions and compliance scanning
-- **Azure Active Directory (Free tier)** — basic identity, up to 50K objects
+- **Microsoft Entra ID Free** — basic identity directory
 
 ---
 
 ## Outputs
 
-Write `outputs/azure-architecture-output/cost-comparison.md` following [references/cost-comparison-template.md](references/cost-comparison-template.md) exactly (SKU-level detail, source-vs-Azure summary, annual projection, cost optimisation levers, assumptions). Adapt the rows to whatever services are in the target architecture — do not hard-code a fixed set of services.
+| Path | Result |
+|---|---|
+| `outputs/azure-architecture-output/cost-comparison.md` | Written from [references/cost-comparison-template.md](references/cost-comparison-template.md) with SKU-level Azure prices, AWS baseline, reservations, egress, break-even, ROI, and assumptions. Adapt rows to the services in the target architecture. |
 
 ## Rules
 
@@ -193,10 +195,14 @@ Write `outputs/azure-architecture-output/cost-comparison.md` following [referenc
 
 ## Scripts
 
+These are read-only lookups (no Azure resources are changed), so agents may run them.
+
 | Script | When to run |
 |---|---|
-| `./scripts/fetch-prices.sh` | Run on Bash/macOS/Linux/WSL whenever you need live Azure Retail Prices API data for a specific service, region, and optional SKU filter. |
-| `./scripts/fetch-prices.ps1` | Run the same live price lookup on PowerShell 7+ environments, including Windows runners and developer shells. |
+| `./scripts/fetch-prices.sh <SERVICE_NAME> <ARM_REGION> [SKU_NAME]` | Bash (macOS, Linux, WSL; needs `curl` and `jq`). Live Retail Prices API lookup for a service and region, with an optional SKU substring. Exit 0 with a price table, exit 1 on usage error, API failure, or no rows. |
+| `./scripts/fetch-prices.ps1 -ServiceName <name> -ArmRegion <region> [-SkuName <sku>]` | Same lookup on PowerShell 7+. |
+
+Runtime order: Bash, then `pwsh`. If neither runtime nor network access is available, use Azure MCP `pricing` or the `web` tool against the same API, and record the query in Section 10 of the report.
 
 ---
 
@@ -228,9 +234,8 @@ Write `outputs/azure-architecture-output/cost-comparison.md` following [referenc
 
 ## Updating `cost-comparison.md`
 
-1. Fetch all queries above using the `web` tool.
-2. Parse the `Items` array and extract `retailPrice` for the meterName listed in each table.
-3. Multiply by the usage estimate to produce `Est. Monthly (USD)`.
-4. Populate the output table with the real numbers.
-5. Record the retrieval date in the document header.
-6. Mark the `migration-task-plan.md` row for this task as ✅ once the file is written.
+1. Re-fetch every price at generation time with the script, Azure MCP `pricing`, or the `web` tool.
+2. Extract `retailPrice` for the exact `meterName` and multiply by the usage estimate.
+3. Fill the template sections, tagging each row `API ✓` or `Estimated`.
+4. Record the retrieval date, Azure region, and every query in the document.
+5. Update the Phase 2 row in `outputs/migration-task-plan.md` through the `task-tracking` skill.

@@ -1,6 +1,6 @@
 ---
 name: azure-security-patterns
-description: Zero-trust security defaults for every Azure resource — private networking, least-privilege access, encryption, and NSG rules
+description: 'Zero-trust security defaults for every Azure resource (private endpoints and DNS, NSGs, Key Vault hardening, TLS 1.2+, managed identity) and post-deployment verification with verify-security.sh or verify-security.ps1. Use when: writing or reviewing Bicep for a PaaS service, checking a deployment against the security baseline in Phase 3d or Phase 4, or auditing a resource group created by the migration. DO NOT USE FOR: service-to-service authentication, Managed Identity or DefaultAzureCredential code, choosing built-in RBAC or Cosmos DB data-plane roles, or translating IAM policies (use azure-auth-patterns).'
 ---
 
 
@@ -166,16 +166,20 @@ Apply consistent zero-trust security defaults to every Azure resource deployed i
 
 | Script | Purpose |
 |---|---|
-| `scripts/verify-security.ps1` | Post-deployment security verification across Storage, Key Vault, Function App, and NSG rules |
+| `scripts/verify-security.sh` | Bash (preferred on macOS, Linux, WSL; needs `az` and `jq`): Storage, Key Vault, Function App, and NSG checks for one resource group; flags in `--kebab-case` |
+| `scripts/verify-security.ps1` | PowerShell 7+ equivalent; parameters in `-PascalCase` |
 
-Run after every deployment to assert security baselines are met:
+Run once per resource group the deployment created. Group files are subscription-scoped and create their own resource groups (`rg-<workload>-<group>-<env>-<regionAbbr>`); read the actual names from the `resourceGroupName` outputs recorded in `outputs/deployment/deployment-log.md`.
 
-```powershell
-./scripts/verify-security.ps1 \
-    -ResourceGroup "rg-prod-migration"
+```bash
+bash skills/azure-security-patterns/scripts/verify-security.sh --resource-group <resource-group> [--subscription <id>]
 ```
 
-The script auto-discovers resources and exits 1 on any FAIL, making it suitable as a CI gate.  Writes `outputs/deployment-validation/security-report.md`.
+```powershell
+./skills/azure-security-patterns/scripts/verify-security.ps1 -ResourceGroup <resource-group>
+```
+
+The script auto-discovers resources, writes `outputs/deployment-validation/security-report.md`, and exits 1 on any FAIL, so it works as a CI gate. It only reads configuration; never change settings to make it pass during validation.
 
 ---
 
@@ -214,18 +218,18 @@ This skill supports both Bash and PowerShell. Use the following detection order:
 
 | Priority | Runtime | Condition | Script |
 |---|---|---|---|
-| 1 (preferred) | Bash | `curl` and `jq` available on PATH | `scripts/<name>.sh` |
-| 2 | PowerShell 7+ | `pwsh` available on PATH | `scripts/<name>.ps1` |
-| 3 (fallback) | Windows PowerShell 5.1 | `powershell.exe` available | `scripts/<name>.ps1 -ExecutionPolicy RemoteSigned` |
+| 1 (preferred) | Bash | `curl` and `jq` available on PATH | `scripts/verify-security.sh` |
+| 2 | PowerShell 7+ | `pwsh` available on PATH | `scripts/verify-security.ps1` |
+| 3 (fallback) | Windows PowerShell 5.1 | `powershell.exe` available | `scripts/verify-security.ps1 -ExecutionPolicy RemoteSigned` |
 
 **Detection snippet (Bash):**
 ```bash
 if command -v curl &>/dev/null && command -v jq &>/dev/null; then
-  bash scripts/<name>.sh [args]
+  bash scripts/verify-security.sh [args]
 elif command -v pwsh &>/dev/null; then
-  pwsh -File scripts/<name>.ps1 [args]
+  pwsh -File scripts/verify-security.ps1 [args]
 elif command -v powershell.exe &>/dev/null; then
-  powershell.exe -ExecutionPolicy RemoteSigned -File scripts/<name>.ps1 [args]
+  powershell.exe -ExecutionPolicy RemoteSigned -File scripts/verify-security.ps1 [args]
 else
   echo "ERROR: Requires curl+jq (Bash) or PowerShell 7+ (pwsh)"
   exit 1

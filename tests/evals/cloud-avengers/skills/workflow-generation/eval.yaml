@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/eval.schema.json
 name: cloud-avengers-workflow-generation-eval
-description: Skill-level eval suite for workflow-generation.
+description: Skill-level eval suite for workflow-generation (implicit positive trigger and sibling negative trigger).
 skill: workflow-generation
 version: "1.0"
 config:
@@ -16,3 +16,4 @@ metrics:
     description: workflow-generation trigger correctness.
 tasks:
   - "../../tasks/skills/workflow-generation/should-trigger.yaml"
+  - "../../tasks/skills/workflow-generation/should-not-trigger.yaml"

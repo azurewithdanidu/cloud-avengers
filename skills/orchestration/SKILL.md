@@ -1,86 +1,51 @@
 ---
 name: orchestration
-description: 'Coordinate the 6-phase AWS-to-Azure migration pipeline. Use when: starting a migration, resuming from discovery or architecture or parallel or validation, verifying artifacts, or escalating blockers in outputs/migration-task-plan.md.'
+description: 'Run the seven-step AWS-to-Azure migration pipeline (1, 2, 3a, 3b, 3c in parallel, 3d approval-gated deployment, 4) with artifact gates, approval gates, and the MCP failure path. Use when: starting a migration, resuming from discovery, architecture, parallel, deployment, or validation, verifying a phase before advancing, collecting deployment approval, or escalating a failed or BLOCKED phase in outputs/migration-task-plan.md. DO NOT USE FOR: editing a phase row or task checkbox in outputs/migration-task-plan.md, such as marking a task done (use task-tracking).'
 ---
 
 # Orchestration Skill
 
 ## Purpose
 
-Coordinate the documented six-phase migration pipeline end to end, keep `outputs/migration-task-plan.md` authoritative, and advance only when upstream artifacts are present, non-empty, and minimally valid.
+Coordinate the migration pipeline end to end, keep `outputs/migration-task-plan.md` authoritative, advance only when upstream artifacts pass their gates, and make sure nothing in Azure changes without a recorded human approval.
 
 ## When to Use
 
 - At migration start, before any worker agent runs
 - After any phase reports completion
-- When resuming from `discovery`, `architecture`, `parallel`, or `validation`
+- When resuming from `discovery`, `architecture`, `parallel`, `deployment`, or `validation`
+- Before Phase 3d deploys and before any Phase 4 write or redeploy (approval gates)
 - When a user asks for current status without running more work
-- When any artifact check fails and a blocker or retry decision is needed
+- When any artifact check fails or a worker reports `BLOCKED`
 
 ## Inputs
 
-| Path | Why it matters |
+| Input | Why it matters |
 |---|---|
-| `outputs/migration-task-plan.md` | Durable source of truth for phase state, timestamps, and blockers |
-| `outputs/aws-migration-artifacts/aws-inventory.json` | Required to prove Phase 1 completed |
-| `outputs/aws-migration-artifacts/architecture-diagram.mmd` | Discovery architecture baseline |
-| `outputs/aws-migration-artifacts/dependency-matrix.csv` | Dependency evidence for design and sequencing |
-| `outputs/aws-migration-artifacts/migration-assessment.md` | Migration findings and risks |
-| `outputs/azure-architecture-output/design-document.md` | Mandatory handoff artifact for all Phase 3 work |
-| `outputs/azure-architecture-output/architecture-diagram-azure.mmd` | Azure target topology evidence |
-| `outputs/azure-architecture-output/cost-comparison.md` | Cost decision evidence |
-| `outputs/azure-architecture-output/service-mapping.md` | Service equivalence evidence |
-| `outputs/bicep-templates/` | Phase 3a outputs to verify |
-| `outputs/azure-functions/` | Phase 3b outputs to verify |
-| `.github/workflows/` | Phase 3c outputs to verify |
-| `outputs/validation-report.md` | Final validation artifact |
+| AWS account ID, AWS region, Azure region | Required from the user; no defaults. Passed to every phase |
+| Azure subscription ID, target environment | Required from the user before Phase 3d; no defaults |
+| `outputs/migration-task-plan.md` | Durable source of truth for phase state, approvals, and blockers |
+| Phase artifact roots | See [references/artifact-checklist.md](references/artifact-checklist.md) |
 
 ## Outputs
 
 | Path | Expected state |
 |---|---|
-| `outputs/migration-task-plan.md` | Created at start, then updated after every verification step |
-| `outputs/aws-migration-artifacts/` | Discovery artifacts verified before Phase 2 |
-| `outputs/azure-architecture-output/` | Architecture artifacts verified before Phase 3 |
-| `outputs/bicep-templates/` | IaC outputs verified before validation |
-| `outputs/azure-functions/` | Refactored function outputs verified before validation |
-| `.github/workflows/` | Pipeline outputs verified before validation |
-| `outputs/validation-report.md` | Final `PASSED` or `FAILED` validation report |
+| `outputs/migration-task-plan.md` | Created at start from `skills/task-tracking/references/task-plan-template.md`, updated after every gate |
+| `outputs/deployment/approval-record.md` | Written by the orchestrator after explicit user approval (see [references/approval-gates.md](references/approval-gates.md)) |
+
+Worker artifacts and their roots are defined in [references/artifact-checklist.md](references/artifact-checklist.md). Generated GitHub Actions workflows go to `outputs/github-workflows/`, never to the plugin repository's own `.github/workflows/`.
 
 ## Process
 
 ### 1. Pre-flight
 
-1. Read `outputs/migration-task-plan.md` if it already exists.
-2. If the file does not exist, create it using the full template from `skills/task-tracking/SKILL.md`.
-3. Record the current UTC timestamp in ISO 8601 format.
-4. Confirm the run mode:
-   - `full` or no argument
-   - `resume discovery`
-   - `resume architecture`
-   - `resume parallel`
-   - `resume validation`
-   - `status`
-5. If the request is `status`, do not invoke worker agents; only read and summarize.
+1. Collect AWS account ID, AWS region, and Azure region if missing. Never infer or default a region.
+2. Read `outputs/migration-task-plan.md` if it exists; otherwise create it from `skills/task-tracking/references/task-plan-template.md` (the only template).
+3. Confirm the run mode: `full`, `resume <discovery|architecture|parallel|deployment|validation>`, `phase <id>`, or `status`.
+4. If the request is `status`, do not invoke workers; only read and summarize.
 
-### 2. Write the Phase Summary table at migration start
-
-Copy this section exactly into `outputs/migration-task-plan.md` when initializing a migration:
-
-```markdown
-## Phase Summary
-
-| Phase | Owner | Artifact Root | Status | Completed At |
-|---|---|---|---|---|
-| 1 — Discovery | aws-discovery | `outputs/aws-migration-artifacts/` | ⏳ | — |
-| 2 — Architecture | azure-architect | `outputs/azure-architecture-output/` | ⏳ | — |
-| 3a — IaC Transformation | iac-transformation | `outputs/bicep-templates/` | ⏳ | — |
-| 3b — Code Refactor | code-refactor | `outputs/azure-functions/` | ⏳ | — |
-| 3c — Pipeline Build | pipeline-builder-agent | `.github/workflows/` | ⏳ | — |
-| 4 — Validation | deployment-validation | `outputs/validation-report.md` | ⏳ | — |
-```
-
-### 3. Standard execution order
+### 2. Standard execution order
 
 ```text
 Phase 1 Discovery
@@ -88,20 +53,27 @@ Phase 1 Discovery
 Phase 2 Architecture
     ↓
 Phase 3a IaC  ─┐
-Phase 3b Code ─┼─ run together when more than one Phase 3 stream is incomplete
+Phase 3b Code ─┼─ parallel; workers never ask the user questions
 Phase 3c CI/CD ┘
     ↓
-Phase 4 Validation
+Phase 3d Deployment: what-if → user approval → deploy (+ approved data migration)
+    ↓
+Phase 4 Validation (repair loop; redeploy needs fresh approval)
 ```
 
-1. Do not advance to a downstream phase until the current phase passes verification.
-2. Treat Phase 3 as a coordination group, not a single artifact.
-3. Read `design-document.md` Sections 5, 6, and 11 after Phase 2 and expand the Phase 3 task lists before any Phase 3 verification is finalized.
+1. Do not advance until the current phase passes its gate in [references/artifact-checklist.md](references/artifact-checklist.md).
+2. After Phase 2, enrich the Phase 3 and 3d task lists using the table in `skills/task-tracking/references/task-plan-template.md`.
+3. Phase 3d is delegated twice (what-if, then deploy) as described in `skills/phase-delegation/references/phase3d-deployment.md`. Between the two, follow [references/approval-gates.md](references/approval-gates.md).
+4. Data migration runs only inside Phase 3d, only when `data-migration-plan.md` lists stores, and only after approval that names them.
+5. Frontend steps run only when Phase 1 found a static site; otherwise they are `SKIPPED`, not failed.
 
+### 3. Tools
+
+The orchestrator may use `execute` only for the read-only validators listed in [references/artifact-checklist.md](references/artifact-checklist.md). It never runs Azure-mutating commands.
 
 ### 4. Resume-from-phase procedure
 
-See [steps/01-resume-from-phase.md](steps/01-resume-from-phase.md) for the full per-phase resume rules (`resume discovery`, `resume architecture`, `resume parallel`, `resume validation`).
+See [steps/01-resume-from-phase.md](steps/01-resume-from-phase.md) for the per-phase resume rules (`resume discovery`, `resume architecture`, `resume parallel`, `resume deployment`, `resume validation`).
 
 ### 5. Artifact checklist per phase
 
@@ -121,7 +93,11 @@ See [steps/04-verification-workflow.md](steps/04-verification-workflow.md).
 
 ### 9. Error escalation runbook and edge cases
 
-See [references/error-escalation-runbook.md](references/error-escalation-runbook.md) for the severity table, blocker format, and known edge cases (stale success rows, partial Phase 3 completion, architecture drift, concurrent writes).
+See [references/error-escalation-runbook.md](references/error-escalation-runbook.md) for the severity table, blocker format, the MCP failure path (`BLOCKED` status), and known edge cases.
+
+### 10. Final completion report
+
+See [references/final-completion-report.md](references/final-completion-report.md).
 
 ---
 
@@ -133,6 +109,7 @@ See [references/error-escalation-runbook.md](references/error-escalation-runbook
 - **Never skip the `design-document.md` read before coordinating Phase 3.**
 - **Never mark a phase `✅` if the artifact exists but is empty, placeholder-only, or structurally incomplete.**
 - **Always stop after recording a blocker when the runbook says to stop.**
+- Never deploy, redeploy, migrate data, or allow Phase 4 writes without a matching approval record.
 
 ## Best Practices
 

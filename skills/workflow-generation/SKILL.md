@@ -1,6 +1,6 @@
 ---
 name: workflow-generation
-description: Generate production-ready GitHub Actions YAML for IaC, Azure Functions, and Static Web App deployments — job structure, artifact handling, and rollback
+description: 'Generate production-ready GitHub Actions YAML into outputs/github-workflows/ for subscription-scope Bicep group deployments, Azure Functions, and Static Web Apps, with what-if, per-group deployment order, health check, and rollback. Use when: running Phase 3c, implementing the workflows listed in design-document Section 11.1, or fixing a generated deployment workflow.'
 ---
 
 
@@ -23,16 +23,16 @@ When implementing the workflows specified in `design-document.md` Section 11.
 | `outputs/azure-functions/` | Application code the functions deploy workflow must publish |
 ## Process
 
-1. Read Section 11.1 for the list of workflow files to create.
-2. Read Section 11.3 for the per-workflow job/step specification.
-3. Apply the patterns below for each workflow type.
-4. Pin all action versions explicitly.
-5. Write all files under `.github/workflows/`.
+1. Read Section 11.1 for the list of workflow files to create and Section 11.3 for the per-workflow job and step specification.
+2. Read the target Azure region from the orchestrator input (`Azure Region (target)`); workflows use the GitHub variable `AZURE_LOCATION`, never a literal region.
+3. Read the Python version from design-document Section 6 (rule in `skills/lambda-to-functions/SKILL.md`; default 3.12).
+4. Apply the patterns below for each workflow type and pin all action versions.
+5. Write all files under `outputs/github-workflows/` and write `outputs/github-workflows/README.md` telling users to copy the files into their application repository's `.github/workflows/`, with the required secrets, variables, and open questions. Never write to this plugin repository's `.github/workflows/`.
+6. Run `actionlint outputs/github-workflows/*.yml` when actionlint is installed and fix every finding.
 
-**IaC deployment workflow pattern** — there is no single `main.bicep`: deploy every grouped
-orchestrator file (`main.networking.bicep`, `main.security.bicep`, `main.data.bicep`,
-`main.monitoring.bicep`, `main.messaging.bicep`, `main.compute.bicep`, or whichever groups the
-workload uses) in dependency order, each with subscription-scope commands:
+Workflow-level `env:` holds the folder paths (`IAC_DIR`, `FUNCTIONS_DIR`, `FRONTEND_DIR`) so users can relocate them after copying; update the `paths:` filters to match.
+
+**IaC deployment workflow pattern:** there is no single `main.bicep`. Deploy every grouped orchestrator file `main.<group>.bicep` (networking, security, data, monitoring, messaging, compute, or whichever groups exist) in dependency order, one subscription-scope deployment per group with `parameters/<env>/<group>.bicepparam`. Each group creates its own resource group (`rg-<workload>-<group>-<env>-<regionAbbr>`). Deployment names are stable (`<group>-<env>`) so later workflows can read outputs.
 
 ```yaml
 name: Deploy Infrastructure
@@ -54,60 +54,70 @@ permissions:
   id-token: write
   contents: read
 
+env:
+  IAC_DIR: outputs/bicep-templates
+
+concurrency:
+  group: deploy-infra-${{ inputs.environment || 'staging' }}
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    environment: ${{ github.event.inputs.environment || 'staging' }}
+    environment: ${{ inputs.environment || 'staging' }}
+    env:
+      ENVIRONMENT: ${{ inputs.environment || 'staging' }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Azure Login
+      - name: Azure Login (OIDC)
         uses: azure/login@v2
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Validate Bicep (every group file)
+      - name: Build every group file
         run: |
-          for f in outputs/bicep-templates/main.*.bicep; do
+          for f in "$IAC_DIR"/main.*.bicep; do
             az bicep build --file "$f"
           done
 
-      - name: Deploy every group, in dependency order
+      - name: What-if and deploy every group, in dependency order
         id: deploy
         env:
-          ENVIRONMENT: ${{ github.event.inputs.environment || 'staging' }}
+          AZURE_LOCATION: ${{ vars.AZURE_LOCATION }}
         run: |
-          set -e
+          set -euo pipefail
           for GROUP in networking security data monitoring messaging compute; do
-            MAIN_BICEP="outputs/bicep-templates/main.${GROUP}.bicep"
-            PARAM_FILE="outputs/bicep-templates/parameters/${ENVIRONMENT}/${GROUP}.bicepparam"
+            MAIN_BICEP="$IAC_DIR/main.${GROUP}.bicep"
+            PARAM_FILE="$IAC_DIR/parameters/${ENVIRONMENT}/${GROUP}.bicepparam"
             [ -f "$MAIN_BICEP" ] || continue
+            echo "group=$GROUP" >> "$GITHUB_OUTPUT"
 
             echo "=== What-If: $GROUP ==="
             az deployment sub what-if \
-              --location ${{ vars.LOCATION }} \
+              --name "${GROUP}-${ENVIRONMENT}" \
+              --location "$AZURE_LOCATION" \
               --template-file "$MAIN_BICEP" \
               --parameters "$PARAM_FILE"
 
             echo "=== Deploy: $GROUP ==="
             az deployment sub create \
-              --name "deploy-${GROUP}-${{ github.run_id }}" \
-              --location ${{ vars.LOCATION }} \
+              --name "${GROUP}-${ENVIRONMENT}" \
+              --location "$AZURE_LOCATION" \
               --template-file "$MAIN_BICEP" \
               --parameters "$PARAM_FILE"
           done
 
-      - name: Rollback on failure
+      - name: Cancel in-flight deployment on failure
         if: failure() && steps.deploy.outcome == 'failure'
         run: |
-          # Cancel whichever group's deployment was in flight — name matches deploy-<group>-<run-id>
-          az deployment sub list --query "[?starts_with(name, 'deploy-') && contains(name, '${{ github.run_id }}')].name" -o tsv | \
-            xargs -I{} az deployment sub cancel --name {} || true
+          GROUP="${{ steps.deploy.outputs.group }}"
+          [ -n "$GROUP" ] && az deployment sub cancel --name "${GROUP}-${ENVIRONMENT}" || true
 ```
 
-**Azure Functions deployment workflow pattern:**
+**Azure Functions deployment workflow pattern** (resource group and app name come from the compute group deployment, the Python version from design-document Section 6):
 
 ```yaml
 name: Deploy Azure Functions
@@ -116,65 +126,98 @@ on:
   push:
     branches: [main]
     paths: ['outputs/azure-functions/**']
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        required: true
+        default: dev
+        type: choice
+        options: [dev, staging, prod]
 
 permissions:
   id-token: write
   contents: read
 
+env:
+  FUNCTIONS_DIR: outputs/azure-functions
+  PYTHON_VERSION: '3.12'   # from design-document Section 6
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    environment: staging
+    environment: ${{ inputs.environment || 'staging' }}
+    env:
+      ENVIRONMENT: ${{ inputs.environment || 'staging' }}
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: ${{ env.PYTHON_VERSION }}
 
-      - name: Install dependencies
-        run: pip install -r outputs/azure-functions/requirements.txt --target .python_packages/lib/site-packages
-
-      - name: Package function app
+      - name: Install dependencies and check for AWS SDK residue
         run: |
-          cd outputs/azure-functions
-          zip -r ../../function-app.zip . -x "*.pyc" -x "__pycache__/*"
-          cd ../..
+          pip install -r "$FUNCTIONS_DIR/requirements.txt" --target "$FUNCTIONS_DIR/.python_packages/lib/site-packages"
+          if grep -rnE --include='*.py' 'boto3|botocore' "$FUNCTIONS_DIR" --exclude-dir=.python_packages; then
+            echo "AWS SDK residue found"; exit 1
+          fi
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: function-app
-          path: function-app.zip
-
-      - name: Azure Login
+      - name: Azure Login (OIDC)
         uses: azure/login@v2
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Deploy to Azure Functions
+      - name: Resolve resource group and Function App from the compute deployment
         run: |
-          az functionapp deployment source config-zip \
-            --name ${{ vars.FUNCTION_APP_NAME }} \
-            --resource-group ${{ vars.RESOURCE_GROUP_NAME }} \
-            --src function-app.zip
+          OUT=$(az deployment sub show --name "compute-${ENVIRONMENT}" --query properties.outputs -o json)
+          RG=$(echo "$OUT" | jq -r '.resourceGroupName.value // empty')
+          [ -n "$RG" ] || RG=$(az deployment sub show --name "compute-${ENVIRONMENT}" --query properties.parameters.resourceGroupName.value -o tsv)
+          APP=$(echo "$OUT" | jq -r '.functionAppName.value // empty')
+          [ -n "$RG" ] && [ -n "$APP" ] || { echo "compute deployment outputs missing resourceGroupName or functionAppName"; exit 1; }
+          echo "RESOURCE_GROUP=$RG" >> "$GITHUB_ENV"
+          echo "FUNCTION_APP_NAME=$APP" >> "$GITHUB_ENV"
+
+      - name: Deploy to Azure Functions
+        uses: Azure/functions-action@v1
+        with:
+          app-name: ${{ env.FUNCTION_APP_NAME }}
+          package: ${{ env.FUNCTIONS_DIR }}
+
+      - name: Health check
+        run: |
+          HOST=$(az functionapp show -g "$RESOURCE_GROUP" -n "$FUNCTION_APP_NAME" --query defaultHostName -o tsv)
+          for i in 1 2 3 4 5; do
+            [ "$(curl -s -o /dev/null -w '%{http_code}' "https://${HOST}/api/health")" = "200" ] && exit 0
+            sleep 15
+          done
+          echo "GET /api/health did not return 200"; exit 1
 ```
+
+On Flex Consumption you can instead set `remote-build: true` on `Azure/functions-action` and skip the local `pip install` ([Functions GitHub Actions](https://learn.microsoft.com/azure/azure-functions/functions-how-to-github-actions)).
+
+**Frontend workflow:** generate `deploy-frontend.yml` only when design-document Section 13 (Frontend and Static Site) specifies a Static Web App rather than `No frontend`. Phase 3b creates `outputs/frontend/` in parallel with this phase, so do not decide from that folder; use `skills/github-actions-oidc/references/static-web-apps-deployment.md`. Otherwise skip it and note "no static site" in the README.
 
 ## Rules
 
 - **Always set `permissions: id-token: write`** — without this, OIDC token is not issued.
 - **Always pin action versions** — `actions/checkout@v4` not `@latest`. Never use a moving tag.
-- **Never put environment-specific values in workflow YAML** — always `${{ secrets.X }}` or `${{ vars.X }}`.
+- **Never put environment-specific values in workflow YAML** — always `${{ secrets.X }}` or `${{ vars.X }}`. The region is `vars.AZURE_LOCATION`; resource group names come from deployment outputs.
 - **Always include a what-if step before any `az deployment sub create`** — never deploy without preview.
 - **Deploy every `main.<group>.bicep` in dependency order** (networking → security → data → monitoring → messaging → compute) — never in parallel, and stop the job if an earlier group fails.
 - **Always include a rollback step** using `if: failure()` — the step should attempt to cancel the in-flight deployment.
+- Always call `GET /api/health` after a Functions deployment and fail the job unless it returns HTTP 200.
+- Write only to `outputs/github-workflows/`.
 - **Never use `continue-on-error: true`** on deployment steps — fail fast.
 
 ## Outputs
 
-- `.github/workflows/deploy-infra.yml` — IaC deployment workflow
-- `.github/workflows/deploy-functions.yml` — Function App deployment workflow
+- `outputs/github-workflows/README.md`: copy instructions (into the application repository's `.github/workflows/`), required secrets and variables, open questions
+- `outputs/github-workflows/deploy-infra.yml`: IaC deployment workflow
+- `outputs/github-workflows/deploy-functions.yml`: Function App deployment workflow
+- `outputs/github-workflows/deploy-frontend.yml`: only when design-document Section 13 specifies a Static Web App
 - Additional workflows as specified in `design-document.md` Section 11.1
 
 ---
@@ -212,6 +255,6 @@ jobs:
 - **Use `paths:` filters** to avoid triggering infra deployments when only app code changes and vice versa — this reduces unnecessary deployments and pipeline minutes.
 - **`cancel-in-progress: false` for deployments** — cancelling a running deployment can leave resources in a partially-provisioned state. Always let in-flight deploys finish.
 - **Tag every deployment with `github.run_id`** — this makes it easy to correlate a deployment failure in Azure with the specific GitHub Actions run that caused it.
-- **Rollback is not automatic rollback:** `az functionapp deployment slot swap` reverts app code but not infrastructure. If Bicep changes were part of the same deployment, a separate template rollback is needed.
+- **Rollback is not automatic rollback:** `az functionapp deployment slot swap` (not available on Flex Consumption) reverts app code but not infrastructure. If Bicep changes were part of the same deployment, a separate template rollback is needed.
 - **SWA deployment token rotation:** The Static Web Apps deployment token does not expire but should be rotated if a team member with access leaves. Regenerate from the Azure portal and update the GitHub secret.
 

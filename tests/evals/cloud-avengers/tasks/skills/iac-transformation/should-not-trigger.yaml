@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
+id: eval:skill/iac-transformation/should-not-trigger
+name: iac-transformation stays silent on a parameter-management request
+description: Validates iac-transformation does not trigger on a prompt that belongs to the overlapping sibling skill parameter-management.
+tags:
+  - negative
+  - anti-trigger
+  - skill-core
+  - skill:iac-transformation
+inputs:
+  prompt: "Write the staging .bicepparam file for the data group."
+expected:
+  should_trigger: false
+graders:
+  - type: trigger
+    name: skill-does-not-activate-sibling
+    config:
+      skill_path: "skills/iac-transformation"
+      mode: "negative"
+    weight: 1.0

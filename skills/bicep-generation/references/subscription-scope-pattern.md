@@ -1,142 +1,105 @@
-# Subscription-Scope, Grouped Orchestrator Pattern (Mandatory)
+# Subscription-Scope Group File Pattern (Mandatory)
 
-Every `main.<group>.bicep` file creates (idempotently ensures) the shared resource group and calls AVM modules directly. This is a hard rule — not optional, and there is no local module layer.
+Every `main.<group>.bicep` file is subscription-scoped, creates its own resource group, and calls AVM modules directly. Group boundaries and the cross-group lookup rule are owned by `skills/module-organization/steps/04-group-assignment.md`; this file shows the required file shape.
 
-## Why this matters
+## Why subscription scope
 
-A `targetScope = 'resourceGroup'` template cannot create its own resource group because the resource group must already exist before `az deployment group create` runs. Attempting to do so produces a 404 or "resource group not found" error mid-deployment. Since **every** `main.<group>.bicep` file independently ensures the resource group exists (ARM resource creation is idempotent — recreating the same RG with the same properties from multiple deployments does not conflict), every group file must be subscription-scoped.
+A resource-group-scoped template cannot create the resource group it deploys into; the group must exist first. Every group file creates its own resource group (`rg-<workload>-<group>-<env>-<regionAbbr>`, see [naming-conventions.md](naming-conventions.md)), so every group file is subscription-scoped and the deployer never needs a pre-existing resource group.
 
 ## Required structure for `main.<group>.bicep`
 
-This example is `main.data.bicep` — the same shape applies to every group:
+This example is `main.data.bicep`; the same shape applies to every group:
 
 ```bicep
 /*
   File: main.data.bicep
-  Purpose: Storage accounts, Cosmos DB, PostgreSQL — subscription-scope orchestration.
-  Source: outputs/azure-architecture-output/design-document.md Section 5
-  Inputs: environment, location, resourceGroupName, workload, tags
-  Outputs: storageAccountName, storageAccountId
+  Purpose: Storage accounts, Cosmos DB, PostgreSQL.
+  Source: outputs/azure-architecture-output/design-document.md, section 5. Bicep Module Spec
+  Inputs: workload, environment, location, regionAbbr, tags, storageReplication
+  Outputs: resourceGroupName, storageAccountResourceId, storageAccountName
   Notes: targetScope MUST be 'subscription'. Every AVM module call MUST carry scope: rg.
-    No local module files — the AVM module is called directly below.
 */
 
 targetScope = 'subscription'
 
-@description('Deployment environment.')
-@allowed(['dev', 'staging', 'prod'])
-param environment string
-
-@description('Azure region for all resources.')
-param location string = 'australiaeast'
-
-@description('Resource group name — identical value across every group file.')
-param resourceGroupName string = 'rg-${workload}-${environment}'
-
-@description('Short workload identifier.')
+@description('Short workload identifier used in resource naming.')
+@minLength(2)
 param workload string
 
-@description('Tags applied to every resource.')
-param tags object = {
-  Environment: environment
-  Application: workload
-}
+@description('Deployment environment.')
+@allowed([
+  'dev'
+  'staging'
+  'prod'
+])
+param environment string
 
-// Idempotent — every group file ensures this same resource group.
-resource rg 'Microsoft.Resources/resourceGroups@2023-07-01' = {
+@description('Azure region for every resource in this group. Supplied by the orchestrator; no default.')
+param location string
+
+@description('Short region code used in names, for example aue.')
+@minLength(2)
+param regionAbbr string
+
+@description('Tags applied to every resource in this group.')
+param tags object
+
+@description('Storage replication SKU.')
+@allowed([
+  'Standard_LRS'
+  'Standard_ZRS'
+  'Standard_GRS'
+  'Standard_GZRS'
+])
+param storageReplication string
+
+var resourceGroupName = 'rg-${workload}-data-${environment}-${regionAbbr}'
+var storageAccountName = take('st${toLower(replace(workload, '-', ''))}${environment}${regionAbbr}', 24)
+
+resource rg 'Microsoft.Resources/resourceGroups@2024-03-01' = {
   name: resourceGroupName
   location: location
   tags: tags
 }
 
-var storageAccountName = '${take(toLower(replace(workload, '-', '')), 16)}${environment}store'
-
-module storageAccount 'br/public:avm/res/storage/storage-account:0.32.0' = {
+module storageAccount 'br/public:avm/res/storage/storage-account:<version>' = {
   name: 'storageAccountAvmDeploy'
-  scope: rg          // ← mandatory on EVERY AVM module call
+  scope: rg          // mandatory on every AVM module call
   params: {
     name: storageAccountName
     location: location
     tags: tags
+    skuName: storageReplication
   }
 }
 
+output resourceGroupName string = rg.name
+output storageAccountResourceId string = storageAccount.outputs.resourceId
 output storageAccountName string = storageAccount.outputs.name
-output storageAccountId string = storageAccount.outputs.resourceId
 ```
 
-And `main.compute.bicep` references `main.data.bicep`'s storage account via an `existing` lookup — never a module output, since these are separate top-level deployments:
-
-```bicep
-targetScope = 'subscription'
-// ...same environment/location/resourceGroupName/workload/tags parameters...
-
-resource rg 'Microsoft.Resources/resourceGroups@2023-07-01' = {
-  name: resourceGroupName
-  location: location
-  tags: tags
-}
-
-// Must match main.data.bicep's naming formula EXACTLY.
-var storageAccountName = '${take(toLower(replace(workload, '-', '')), 16)}${environment}store'
-
-resource existingStorage 'Microsoft.Storage/storageAccounts@2023-01-01' existing = {
-  name: storageAccountName
-  scope: rg
-}
-
-module functionApp 'br/public:avm/res/web/site:0.22.0' = {
-  name: 'functionAppAvmDeploy'
-  scope: rg
-  params: {
-    // ...
-    appSettingsKeyValuePairs: {
-      STORAGE_ACCOUNT_NAME: existingStorage.name
-    }
-  }
-}
-```
+`main.compute.bicep` reads that storage account through an `existing` lookup in the data group's resource group, never through a module output; see [module-skeleton-example.md](module-skeleton-example.md).
 
 ## Required parameter file entries
 
-Every `.bicepparam` file (one per group, per environment — see `parameter-management` skill) must include `location` and `resourceGroupName`:
+Every `.bicepparam` file (one per group, per environment; see `skills/parameter-management/SKILL.md`) sets the shared identity parameters. There is no `resourceGroupName` parameter; the name is computed from these values.
 
-```bicep
+```bicepparam
 using '../../main.data.bicep'
 
+param workload = 'orders'
 param environment = 'dev'
-param location = 'australiaeast'
-param resourceGroupName = 'rg-migration-dev'
-param workload = 'migration'
+param location = '<azure-region>' // Azure region confirmed by the orchestrator; never a default
+param regionAbbr = '<region-code>'
+param tags = {
+  Environment: 'dev'
+  Application: 'orders'
+}
+param storageReplication = 'Standard_LRS'
 ```
 
-## Correct deployment commands
+## Validation and deployment
 
-Deploy each group file independently, in dependency order (networking → security → data → monitoring → messaging → compute):
-
-```bash
-# Deploy (subscription scope) — one group at a time
-az deployment sub create \
-  --location australiaeast \
-  --template-file outputs/bicep-templates/main.data.bicep \
-  --parameters @outputs/bicep-templates/parameters/dev/data.bicepparam
-
-# What-if preview (subscription scope)
-az deployment sub what-if \
-  --location australiaeast \
-  --template-file outputs/bicep-templates/main.data.bicep \
-  --parameters @outputs/bicep-templates/parameters/dev/data.bicepparam
-```
-
-## FORBIDDEN commands for subscription-scoped templates
-
-```bash
-# ❌ WRONG — cannot create resource groups at group scope
-az deployment group create --resource-group rg-migration-dev --template-file main.data.bicep ...
-
-# ❌ WRONG — same problem
-az deployment group what-if --resource-group rg-migration-dev --template-file main.data.bicep ...
-```
-
-See also [module-skeleton-example.md](module-skeleton-example.md) for the corresponding direct-AVM-call and cross-group `existing`-lookup pattern.
-
+- Phase 3a validates with `skills/module-organization/scripts/validate-bicep.sh` in syntax-only mode (restore and build every group file). It deploys nothing.
+- Subscription-scope what-if and deployment, one group at a time in the order networking, security, data, monitoring, messaging, compute, belong to Phase 3d (`skills/what-if-validation/SKILL.md` and the `azure-deployer` agent) after the approval gate.
+- Group-scope deployment commands cannot work for these files, because the resource group does not exist until the group file creates it.

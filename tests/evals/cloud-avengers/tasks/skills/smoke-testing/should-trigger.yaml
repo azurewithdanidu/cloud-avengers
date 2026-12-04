@@ -1,14 +1,16 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
 id: eval:skill/smoke-testing/should-trigger
-name: smoke-testing triggers on explicit request
-description: Validates smoke-testing triggers when directly requested.
+name: smoke-testing triggers on an implicit request
+description: Validates smoke-testing triggers from task wording alone; the prompt does not name the skill.
 tags:
   - smoke
   - trigger
   - skill-core
   - skill:smoke-testing
+  - agent:azure-deployer
+  - agent:deployment-validation
 inputs:
-  prompt: "Use the smoke-testing skill to run post-deployment smoke tests for the migrated workload."
+  prompt: "The deployment finished; check the health endpoint, the managed identity, Key Vault access, and an end-to-end data write."
 expected:
   should_trigger: true
 graders:
@@ -18,4 +20,3 @@ graders:
       skill_path: "skills/smoke-testing"
       mode: "positive"
     weight: 1.0
-

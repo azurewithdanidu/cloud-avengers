@@ -1,6 +1,6 @@
 ---
 name: architecture-diagramming
-description: 'Generate a complete Mermaid Azure architecture diagram. Use when: producing outputs/azure-architecture-output/architecture-diagram-azure.mmd, grouping resources by network boundary, labeling every edge with protocol and auth, or validating Mermaid syntax before handoff.'
+description: 'Generate a complete Mermaid Azure architecture diagram in a Markdown file. Use when: producing outputs/azure-architecture-output/architecture-diagram-azure.md, grouping resources by network boundary, labeling every edge with protocol and auth, or validating Mermaid syntax before handoff (with or without the Mermaid Chart VS Code extension).'
 ---
 
 # Architecture Diagramming Skill
@@ -21,14 +21,14 @@ Produce a valid Mermaid diagram that shows the Azure target architecture exactly
 | Path | Why it matters |
 |---|---|
 | `outputs/azure-architecture-output/design-document.md` | Source of truth for services, boundaries, and flows |
-| `outputs/aws-migration-artifacts/architecture-diagram.mmd` | Current-state reference when preserving important flows |
-| `outputs/aws-migration-artifacts/dependency-matrix.csv` | Dependency verification |
+| `outputs/aws-migration-artifacts/dependency-graph.json` | Dependency verification |
+| `outputs/aws-migration-artifacts/assessment-report.md` (`## Current-State Architecture`) | Current-state diagram, for preserving important flows |
 
 ## Outputs
 
 | Path | Result |
 |---|---|
-| `outputs/azure-architecture-output/architecture-diagram-azure.mmd` | Valid Mermaid diagram ready for downstream use |
+| `outputs/azure-architecture-output/architecture-diagram-azure.md` | Markdown file: a title, a one-paragraph summary, and one fenced `mermaid` block containing the validated diagram with at least one `subgraph` |
 
 ## Process
 
@@ -38,7 +38,7 @@ Produce a valid Mermaid diagram that shows the Azure target architecture exactly
 4. Group resources into subgraphs that reflect network and trust boundaries.
 5. Add nodes using stable IDs and readable labels.
 6. Label every edge with both protocol and authentication or trust mode.
-7. Validate the draft with the Mermaid validator before saving the final file.
+7. Validate the draft (see Validation steps) before saving the final file.
 
 ## Required subgraph groupings
 
@@ -47,7 +47,7 @@ Use these boundaries unless the design document explicitly requires a different 
 | Subgraph | What belongs inside |
 |---|---|
 | `Internet` | End users, partner systems, public clients |
-| `Edge` | Azure Front Door, WAF, CDN-facing ingress |
+| `Edge` | Azure API Management (API ingress), Azure Front Door and WAF when used, Azure Static Web Apps when Section 13 applies |
 | `App Subnet` | Azure Functions, app-level compute, integration components |
 | `Data Subnet` | Private endpoints, Cosmos DB, PostgreSQL, Storage, Service Bus private links |
 | `Operations` | Application Insights, Log Analytics, dashboards, alerts |
@@ -66,15 +66,15 @@ Apply these conventions consistently:
 
 **Examples**
 
-- `USER -->|"HTTPS 443 / Submit upload / Anonymous or Entra ID"| FD`
-- `FD -->|"HTTPS 443 / Origin route / WAF + origin trust"| FUNC_HTTP`
+- `USER -->|"HTTPS 443 / Submit upload / Entra ID JWT"| APIM`
+- `APIM -->|"HTTPS 443 / Route to API / Managed identity"| FUNC_HTTP`
 - `FUNC_HTTP -->|"AMQP 5671 / Publish event / Managed Identity"| SB`
 - `FUNC_WORKER -->|"HTTPS 443 / Upsert document / Managed Identity"| COSMOS`
 - `FUNC_HTTP -->|"HTTPS 443 / Read secret / Key Vault RBAC"| KV`
 
 ## Complete Mermaid template
 
-Use and adapt this structure when the target architecture includes Front Door, Functions, Service Bus, Cosmos DB, Blob Storage, Key Vault, and observability resources:
+Use and adapt this structure when the target architecture includes API Management, Functions, Service Bus, Cosmos DB, Blob Storage, Key Vault, and observability resources. Add Front Door only when the design uses it and the Static Web App only when Section 13 applies; remove nodes that the design does not contain.
 
 ```mermaid
 graph TD
@@ -87,7 +87,7 @@ graph TD
   end
 
   subgraph EDGE["Edge / Public Ingress"]
-    FD["Azure Front Door<br/>Standard/Premium + WAF"]
+    APIM["Azure API Management<br/>Consumption dev / StandardV2 prod"]
   end
 
   subgraph APP["App Subnet"]
@@ -111,9 +111,9 @@ graph TD
     ALERTS["Azure Monitor Alerts"]
   end
 
-  USER -->|"HTTPS 443 / Submit request / Anonymous or Entra ID"| FD
-  PARTNER -->|"HTTPS 443 / API invoke / Mutual trust or token auth"| FD
-  FD -->|"HTTPS 443 / Route to API / WAF + origin trust"| FUNC_HTTP
+  USER -->|"HTTPS 443 / Submit request / Entra External ID JWT"| APIM
+  PARTNER -->|"HTTPS 443 / API invoke / Subscription key + JWT"| APIM
+  APIM -->|"HTTPS 443 / Route to API / Managed identity or function key"| FUNC_HTTP
   FUNC_HTTP -->|"AMQP 5671 / Publish work item / Managed Identity"| SB
   SB -->|"AMQP 5671 / Trigger consume / Platform trigger auth"| FUNC_WORKER
   FUNC_WORKER -->|"HTTPS 443 / Upsert document / Managed Identity"| COSMOS
@@ -136,18 +136,25 @@ graph TD
 - **Missing `end` for a subgraph:** Mermaid may report unrelated line errors when an `end` is missing.
 - **Overloaded single node labels:** if a node label becomes a paragraph, split the component into multiple nodes.
 
-## Validation steps with `mermaid-diagram-validator`
+## Validation steps
 
-1. Draft the diagram in memory or in the target file.
-2. Run the `mermaid-diagram-validator` tool against the full diagram text.
-3. Fix any parse errors first.
-4. Re-run the validator until it reports success.
-5. Perform a semantic pass:
+The Mermaid Chart tools (`mermaidchart.vscode-mermaid-chart/*`) are a VS Code extension, not an MCP server. Copilot CLI and Claude Code do not have them, so the diagram must still be produced there by writing Mermaid text and validating it manually.
+
+1. Draft the diagram text.
+2. If the `mermaid-diagram-validator` tool is available (VS Code with the Mermaid Chart extension), run it on the full diagram and fix errors until it passes. Optionally preview with `mermaid-diagram-preview`.
+3. If it is not available, validate manually against this checklist and fix every failure:
+   - The first line is `graph TD` or `graph LR`.
+   - Every `subgraph` has a matching `end`.
+   - Node IDs are unique and contain only letters, digits, and underscores.
+   - Labels with spaces, slashes, parentheses, colons, or `<br/>` are in double quotes.
+   - Every edge label uses one `|"..."|` pair and contains no unescaped `|` or `"`.
+   - No comments sit between a node and its arrow.
+4. Semantic pass:
    - every resource in `design-document.md` Section 3 appears
    - every boundary in Section 8 appears as a subgraph where applicable
    - every edge has protocol and auth or trust context
-6. Save the validated diagram to `outputs/azure-architecture-output/architecture-diagram-azure.mmd`.
-7. If the validator is unavailable, use Mermaid Live as a secondary syntax check and note the limitation.
+5. Save `outputs/azure-architecture-output/architecture-diagram-azure.md` with the diagram in one fenced `mermaid` block.
+6. Record how it was validated (`validator tool` or `manual checklist, no Mermaid tool in host`) in the Phase 2 notes of `outputs/migration-task-plan.md`.
 
 ## Edge Cases / Failure Modes
 
@@ -163,7 +170,7 @@ graph TD
 - **Every trust or network boundary must be represented by a subgraph or a clearly named node.**
 - **Every edge must include protocol plus auth or trust mode.**
 - **Do not invent resources not supported by the design document.**
-- **Do not ship a Mermaid file that has not passed validation.**
+- **Do not ship a diagram that has not passed the validator tool or the manual checklist.**
 
 ## Best Practices
 
@@ -194,7 +201,7 @@ graph TD
 |---|---|
 | Mermaid graph diagrams | https://mermaid.js.org/syntax/flowchart.html |
 | Mermaid subgraphs | https://mermaid.js.org/syntax/flowchart.html#subgraphs |
-| Mermaid live editor (for validation) | https://mermaid.live |
+| Mermaid flowchart syntax rules | https://mermaid.js.org/syntax/flowchart.html#special-characters-that-break-syntax |
 
 ### Best Practices
 

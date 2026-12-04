@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
+id: eval:skill/bicep-generation/should-not-trigger
+name: bicep-generation stays silent on a module-organization request
+description: Validates bicep-generation does not trigger on a prompt that belongs to the overlapping sibling skill module-organization.
+tags:
+  - negative
+  - anti-trigger
+  - skill-core
+  - skill:bicep-generation
+inputs:
+  prompt: "Decide which main.<group>.bicep file each resource goes in and the deployment order of the groups."
+expected:
+  should_trigger: false
+graders:
+  - type: trigger
+    name: skill-does-not-activate-sibling
+    config:
+      skill_path: "skills/bicep-generation"
+      mode: "negative"
+    weight: 1.0

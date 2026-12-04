@@ -1,14 +1,15 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
 id: eval:skill/phase-delegation/should-trigger
-name: phase-delegation triggers on explicit request
-description: Validates phase-delegation triggers when directly requested.
+name: phase-delegation triggers on an implicit request
+description: Validates phase-delegation triggers from task wording alone; the prompt does not name the skill.
 tags:
   - smoke
   - trigger
   - skill-core
   - skill:phase-delegation
+  - agent:migration-project-manager
 inputs:
-  prompt: "Use the phase-delegation skill to delegate migration phases to the correct specialist agents."
+  prompt: "Give me the exact prompt to hand Phase 3a to the IaC agent and the acceptance checks for its output."
 expected:
   should_trigger: true
 graders:
@@ -18,4 +19,3 @@ graders:
       skill_path: "skills/phase-delegation"
       mode: "positive"
     weight: 1.0
-

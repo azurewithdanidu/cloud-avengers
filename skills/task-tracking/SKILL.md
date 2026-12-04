@@ -1,13 +1,13 @@
 ---
 name: task-tracking
-description: 'Keep outputs/migration-task-plan.md synchronized with real migration progress. Use when: creating the task plan, updating phase rows, resolving concurrent writes, recording blockers, or resuming a six-phase migration run.'
+description: 'Create and update outputs/migration-task-plan.md, the shared status file for the seven-step migration pipeline (1, 2, 3a to 3d, 4). Use when: initializing a migration, changing a phase row or task checkbox, recording an approval, BLOCKED status, or blocker, resolving concurrent writes from parallel Phase 3 agents, or resuming a run.'
 ---
 
 # Task Tracking Skill
 
 ## Purpose
 
-Maintain `outputs/migration-task-plan.md` as the durable, phase-by-phase control plane for the migration. Every worker agent updates only its own rows and checkboxes; the plan must always match artifact reality.
+Maintain `outputs/migration-task-plan.md` as the durable, phase-by-phase control plane for the migration. Every worker agent updates only its own rows and checkboxes; the plan must always match artifact reality. [references/task-plan-template.md](references/task-plan-template.md) is the only plan template; agents never use an inline copy.
 
 ## When to Use
 
@@ -26,7 +26,8 @@ Maintain `outputs/migration-task-plan.md` as the durable, phase-by-phase control
 | `outputs/azure-architecture-output/` | Phase 2 artifact evidence |
 | `outputs/bicep-templates/` | Phase 3a artifact evidence |
 | `outputs/azure-functions/` | Phase 3b artifact evidence |
-| `.github/workflows/` | Phase 3c artifact evidence |
+| `outputs/github-workflows/` | Phase 3c artifact evidence |
+| `outputs/deployment/` | Phase 3d artifact evidence (`deployment-log.md`, `approval-record.md`) |
 | `outputs/validation-report.md` | Phase 4 artifact evidence |
 
 ## Outputs
@@ -41,8 +42,12 @@ Maintain `outputs/migration-task-plan.md` as the durable, phase-by-phase control
 ### 1. Create the plan at migration start
 
 If `outputs/migration-task-plan.md` does not exist, create it using the full template in
-[references/task-plan-template.md](references/task-plan-template.md) — copy it exactly, including
-the Status Legend and Blockers section.
+[references/task-plan-template.md](references/task-plan-template.md). Copy it exactly, including
+the Status Legend, Approvals, and Blockers sections, and fill `## Migration Scope` with the
+confirmed AWS account, AWS region, and Azure region. Never put a default region in the plan.
+
+After Phase 2 passes, replace the Phase 3 placeholders using the enrichment table at the end of
+the template file.
 
 ### 2. Update rules during execution
 
@@ -68,13 +73,29 @@ the Status Legend and Blockers section.
 4. Update `Current Resume Point:` to the next incomplete phase.
 5. Update `Last Updated:`.
 
-**On blocker or failure:**
+**On failure (an artifact check or validator failed):**
 
 1. Re-read the plan.
 2. Set the phase row to `❌`.
 3. Add or replace a bullet under `## Blockers` using the required format.
 4. Update `Last Updated:`.
 5. Stop writing unrelated plan changes.
+
+**On an external blocker (MCP server missing, unauthenticated, or throttled; credentials or tooling missing; approval missing):**
+
+1. Re-read the plan.
+2. Set the phase row to `BLOCKED`.
+3. Add a bullet under `## Blockers` naming the server key or dependency, the failing call, and the unblock action, for example `- Phase 1 (aws-discovery): BLOCKED, aws-mcp aws___run_script returned 403 for cloudcontrol list-resources in us-east-1. Run the AWS sign-in steps in README, then resume discovery.`
+4. Do not mark any task `[x]` for artifacts written before the failure; partial artifacts are not deliverables.
+5. Update `Last Updated:` and stop.
+
+**On approval (orchestrator only):**
+
+1. Re-read the plan.
+2. Append a bullet under `## Approvals`: `- <UTC-ISO-8601> <phase> approved by user: environment <env>, subscription <id>, scope <summary>; record outputs/deployment/approval-record.md`.
+3. Update `Last Updated:`.
+
+**Not applicable steps:** mark the task `[x]` and append `— SKIPPED: <reason>`. A SKIPPED task never fails its phase.
 
 ### 3. Concurrent-write conflict resolution
 

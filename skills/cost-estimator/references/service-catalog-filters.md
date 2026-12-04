@@ -1,6 +1,6 @@
 # Service Catalog — Filter Reference
 
-Quick-reference starting queries for common Azure services. All examples use `australiaeast`; substitute your deployment region.
+Quick-reference starting queries for common Azure services. Replace `<region>` with the Azure region supplied by the orchestrator (there is no default region).
 
 ## Compute
 
@@ -38,7 +38,7 @@ Quick-reference starting queries for common Azure services. All examples use `au
 | Azure Database for PostgreSQL Flexible | `contains(productName,'Azure Database for PostgreSQL') and contains(skuName,'Flexible') and armRegionName eq '<region>'` |
 | Azure Database for MySQL Flexible | `contains(productName,'Azure Database for MySQL') and armRegionName eq '<region>'` |
 | Azure Cosmos DB (NoSQL) | `contains(productName,'Cosmos DB') and armRegionName eq '<region>'` |
-| Azure Cache for Redis | `contains(productName,'Cache for Redis') and armRegionName eq '<region>'` |
+| Azure Managed Redis (Balanced, Memory Optimized, Compute Optimized, Flash Optimized) | `serviceName eq 'Redis Cache' and armRegionName eq '<region>'`, then keep rows whose `productName` starts with `Azure Managed Redis` (Azure Cache for Redis Basic/Standard/Premium retires on 2028-09-30; do not price it for new designs) |
 | Azure SQL Elastic Pool | `contains(productName,'SQL Database Elastic Pool') and armRegionName eq '<region>'` |
 
 ## Networking
@@ -76,7 +76,7 @@ Quick-reference starting queries for common Azure services. All examples use `au
 | Azure Service Bus (Standard/Premium) | `contains(productName,'Service Bus') and armRegionName eq '<region>'` |
 | Azure Event Hubs | `contains(productName,'Event Hubs') and armRegionName eq '<region>'` |
 | Azure Event Grid | `contains(productName,'Event Grid') and armRegionName eq '<region>'` |
-| Azure API Management | `contains(productName,'API Management') and armRegionName eq '<region>'` |
+| Azure API Management (Consumption for dev, Standard v2 for prod) | `serviceName eq 'API Management' and armRegionName eq '<region>'`, then match `skuName` `Consumption` or `Standard v2` |
 | Azure Logic Apps | `contains(productName,'Logic Apps') and armRegionName eq '<region>'` |
 | Azure Data Factory | `contains(productName,'Data Factory') and armRegionName eq '<region>'` |
 
@@ -87,7 +87,8 @@ Quick-reference starting queries for common Azure services. All examples use `au
 | Azure Key Vault (Standard) | `contains(productName,'Key Vault') and armRegionName eq '<region>'` |
 | Azure Key Vault (Premium — HSM) | `contains(productName,'Key Vault') and contains(skuName,'Premium') and armRegionName eq '<region>'` |
 | Azure Managed HSM | `contains(productName,'Managed HSM') and armRegionName eq '<region>'` |
-| Microsoft Entra ID P1/P2 | `contains(productName,'Azure Active Directory') and currencyCode eq 'USD'` |
+| Microsoft Entra ID P1/P2 | `serviceName eq 'Microsoft Entra' and currencyCode eq 'USD'` |
+| Microsoft Entra External ID (Cognito user pool target) | `serviceName eq 'Microsoft Entra' and productName eq 'Microsoft Entra External ID'` (priced per monthly active user; record the free MAU allowance) |
 | Microsoft Defender for Cloud | `contains(productName,'Defender') and armRegionName eq '<region>'` |
 
 ## Management & Monitoring

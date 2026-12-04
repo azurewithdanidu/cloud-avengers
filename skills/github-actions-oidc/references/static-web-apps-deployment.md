@@ -1,5 +1,7 @@
 # Azure Static Web Apps Deployment
 
+Generate this job only when Phase 1 found a static site and Phase 3b wrote `outputs/frontend/`. Otherwise skip the frontend workflow (not a failure).
+
 ```yaml
 jobs:
   deploy-static-web:
@@ -8,13 +10,15 @@ jobs:
     permissions:
       id-token: write
       contents: read
+    env:
+      FRONTEND_DIR: outputs/frontend
     steps:
       - uses: actions/checkout@v4
 
       # SWA requires index.html as default document — verify before deploy
       - name: Verify index.html exists
         run: |
-          if [ ! -f "source-app/app-code/build/index.html" ]; then
+          if [ ! -f "${FRONTEND_DIR}/index.html" ]; then
             echo "ERROR: index.html not found. SWA requires index.html as the default document."
             exit 1
           fi
@@ -24,7 +28,7 @@ jobs:
         with:
           azure_static_web_apps_api_token: ${{ secrets.STATIC_WEB_APP_TOKEN }}
           action: upload
-          app_location: source-app/app-code/build   # Folder containing index.html
+          app_location: outputs/frontend   # Folder containing index.html (FRONTEND_DIR)
           skip_app_build: true                        # Pre-built; do not re-build
 ```
 

@@ -1,14 +1,15 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
 id: eval:skill/architecture-diagramming/should-trigger
-name: architecture-diagramming triggers on explicit request
-description: Validates architecture-diagramming triggers when directly requested.
+name: architecture-diagramming triggers on an implicit request
+description: Validates architecture-diagramming triggers from task wording alone; the prompt does not name the skill.
 tags:
   - smoke
   - trigger
   - skill-core
   - skill:architecture-diagramming
+  - agent:azure-architect
 inputs:
-  prompt: "Use the architecture-diagramming skill to generate AWS and Azure architecture diagrams for migration."
+  prompt: "Draw the target Azure topology as a Mermaid flowchart grouped by virtual network, with protocol and auth labels on every edge."
 expected:
   should_trigger: true
 graders:
@@ -18,4 +19,3 @@ graders:
       skill_path: "skills/architecture-diagramming"
       mode: "positive"
     weight: 1.0
-

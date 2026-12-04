@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
+id: eval:skill/task-tracking/should-not-trigger
+name: task-tracking stays silent on a phase-delegation request
+description: Validates task-tracking does not trigger on a prompt that belongs to the overlapping sibling skill phase-delegation.
+tags:
+  - negative
+  - anti-trigger
+  - skill-core
+  - skill:task-tracking
+inputs:
+  prompt: "What acceptance checks should the orchestrator apply to the Phase 4 validation report?"
+expected:
+  should_trigger: false
+graders:
+  - type: trigger
+    name: skill-does-not-activate-sibling
+    config:
+      skill_path: "skills/task-tracking"
+      mode: "negative"
+    weight: 1.0

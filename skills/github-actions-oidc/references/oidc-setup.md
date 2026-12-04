@@ -1,6 +1,6 @@
 # OIDC Authentication Setup (One-Time Per Environment)
 
-Document these steps in `outputs/pipeline/setup-oidc.md` for a human with Azure AD permissions to execute:
+Document these steps in `outputs/github-workflows/setup-oidc.md` for a human with Microsoft Entra ID and subscription role-assignment permissions to execute. Group templates deploy at subscription scope and create their own resource groups (`rg-<workload>-<group>-<env>-<regionAbbr>`), so the role assignments are subscription-scope. Use a dedicated subscription per environment where possible.
 
 ```bash
 # 1. Create app registration
@@ -9,17 +9,22 @@ APP_ID=$(az ad app create --display-name "gh-<repo>-<env>" --query appId -o tsv)
 # 2. Create service principal
 SP_ID=$(az ad sp create --id $APP_ID --query id -o tsv)
 
-# 3. Assign Contributor on the resource group (for app deploys)
+# 3. Assign Contributor at subscription scope (deployments and resource group creation)
 az role assignment create \
-  --assignee $SP_ID \
+  --assignee-object-id $SP_ID --assignee-principal-type ServicePrincipal \
   --role "Contributor" \
-  --scope /subscriptions/<subscription-id>/resourceGroups/rg-<env>-migration
+  --scope /subscriptions/<subscription-id>
 
-# 4. Assign User Access Administrator on RG (needed if Bicep creates role assignments)
+# 4. Only if templates create role assignments: Role Based Access Control Administrator,
+#    constrained to the data-plane roles the templates assign (example: Storage Blob Data
+#    Contributor and Key Vault Secrets User)
+ROLES="ba92f5b4-2d11-453d-a403-e96b0029c9fe, 4633458b-17de-408a-b874-0445c86b69e6"
 az role assignment create \
-  --assignee $SP_ID \
-  --role "User Access Administrator" \
-  --scope /subscriptions/<subscription-id>/resourceGroups/rg-<env>-migration
+  --assignee-object-id $SP_ID --assignee-principal-type ServicePrincipal \
+  --role "Role Based Access Control Administrator" \
+  --scope /subscriptions/<subscription-id> \
+  --condition-version "2.0" \
+  --condition "((!(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})) OR (@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {$ROLES})) AND ((!(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})) OR (@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {$ROLES}))"
 
 # 5. Create federated credential (repeat for each branch/environment)
 az ad app federated-credential create --id $APP_ID --parameters - <<EOF
@@ -54,7 +59,9 @@ Add these to GitHub Settings → Secrets and Variables → Actions:
 | `AZURE_CLIENT_ID` | Repo | App Registration client ID |
 | `AZURE_TENANT_ID` | Repo | Azure AD tenant ID |
 | `AZURE_SUBSCRIPTION_ID` | Repo | Target subscription ID |
-| `STATIC_WEB_APP_TOKEN` | Repo or Environment | SWA deployment token from Bicep output |
+| `STATIC_WEB_APP_TOKEN` | Environment | SWA deployment token (only when a frontend exists) |
+
+Set the `AZURE_LOCATION` variable on each GitHub Environment to the target Azure region; never hard-code it in YAML.
 
 ## Workflow Permissions Block (Always Include)
 

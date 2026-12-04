@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
+id: eval:skill/aws-inventory-scan/should-not-trigger
+name: aws-inventory-scan stays silent on a migration-assessment request
+description: Validates aws-inventory-scan does not trigger on a prompt that belongs to the overlapping sibling skill migration-assessment.
+tags:
+  - negative
+  - anti-trigger
+  - skill-core
+  - skill:aws-inventory-scan
+inputs:
+  prompt: "Score the already-discovered AWS services for migration complexity and list the risk flags."
+expected:
+  should_trigger: false
+graders:
+  - type: trigger
+    name: skill-does-not-activate-sibling
+    config:
+      skill_path: "skills/aws-inventory-scan"
+      mode: "negative"
+    weight: 1.0

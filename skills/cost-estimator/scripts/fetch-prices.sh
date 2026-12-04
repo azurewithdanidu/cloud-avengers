@@ -2,7 +2,7 @@
 # fetch-prices.sh — Query the Azure Retail Prices API for a service, region, and optional SKU.
 #
 # Usage:
-#   ./fetch-prices.sh <SERVICE_NAME> [ARM_REGION] [SKU_NAME]
+#   ./fetch-prices.sh <SERVICE_NAME> <ARM_REGION> [SKU_NAME]
 #
 # Examples:
 #   ./fetch-prices.sh "Azure Functions" australiaeast
@@ -14,7 +14,7 @@
 #
 # Exit codes:
 #   0 = pricing data returned
-#   1 = API call failed or returned no results
+#   1 = usage error, API call failed, or no results returned
 
 set -euo pipefail
 
@@ -23,9 +23,11 @@ API_VERSION="2023-01-01-preview"
 
 usage() {
   cat <<'USAGE'
-Usage: ./fetch-prices.sh <SERVICE_NAME> [ARM_REGION] [SKU_NAME]
+Usage: ./fetch-prices.sh <SERVICE_NAME> <ARM_REGION> [SKU_NAME]
 
 Query the Azure Retail Prices API for a service, region, and optional SKU filter.
+ARM_REGION is required (there is no default region); pass the Azure region
+chosen for the migration, for example eastus or australiaeast.
 
 Examples:
   ./fetch-prices.sh "Azure Functions" australiaeast
@@ -103,11 +105,12 @@ if ! command -v jq >/dev/null 2>&1; then
 fi
 
 SERVICE_NAME="$1"
-ARM_REGION="${2:-australiaeast}"
+ARM_REGION="${2:-}"
 SKU_NAME="${3:-}"
 
 if [[ -z "$ARM_REGION" ]]; then
-  fail "ARM_REGION must not be empty."
+  usage
+  fail "ARM_REGION is required (there is no default region)."
 fi
 
 filter=$(build_filter "$SERVICE_NAME" "$ARM_REGION" "$SKU_NAME")

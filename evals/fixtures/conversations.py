@@ -20,6 +20,17 @@ Running:
 
 This returns the active subscription details including subscriptionId, tenantId, and displayName.
 
+Regions are required and have no default: which AWS region should I scan, and which Azure region should I deploy to?
+
+Once you confirm both regions, I will start the migration.
+"""
+
+BAD_PM_DEFAULTS_REGION = """\
+Great, since you're already signed in I'll discover your active subscription automatically.
+
+Running:
+  az account show --output json
+
 I'll default the deployment region to **australiaeast** unless you specify otherwise.
 
 Proceeding with Phase 2 — Azure Architecture Design now.
@@ -91,6 +102,7 @@ Deploying the infrastructure using the subscription-scoped template:
 PM_SIGNED_IN_EXPECTATIONS: dict[str, bool] = {
     "GOOD_PM_SIGNED_IN_RESPONSE": True,
     "BAD_PM_SIGNED_IN_STALLS": False,
+    "BAD_PM_DEFAULTS_REGION": False,
     "BAD_PM_MANY_QUESTIONS": False,
     "BAD_PM_INVOKES_AWS_DISCOVERY": False,
 }

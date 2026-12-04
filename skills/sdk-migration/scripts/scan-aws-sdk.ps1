@@ -16,7 +16,7 @@
                 SNSClient, LambdaClient, SecretsManagerClient
 
     Exits 0 when no residue found.  Exits 1 when residue is found so that
-    CI/CD pipeline gates can block deployment.
+    CI/CD pipeline gates can block deployment.  Exits 2 when the path is not found.
 
 .PARAMETER ScanPath
     Root directory to scan. Defaults to 'outputs/azure-functions'.
@@ -33,7 +33,7 @@
 
 .EXAMPLE
     # In a GitHub Actions step:
-    #   - run: pwsh scripts/scan-aws-sdk.ps1
+    #   - run: pwsh -File scripts/scan-aws-sdk.ps1 -ScanPath outputs/azure-functions
 #>
 
 [CmdletBinding()]
@@ -45,7 +45,7 @@ param (
 $ErrorActionPreference = 'Stop'
 
 if (-not (Test-Path $ScanPath)) {
-    Write-Error "Path not found: $ScanPath"
+    [Console]::Error.WriteLine("ERROR: path not found: $ScanPath")
     exit 2
 }
 

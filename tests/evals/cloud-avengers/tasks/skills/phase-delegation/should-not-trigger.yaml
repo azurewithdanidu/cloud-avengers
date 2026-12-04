@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
+id: eval:skill/phase-delegation/should-not-trigger
+name: phase-delegation stays silent on a orchestration request
+description: Validates phase-delegation does not trigger on a prompt that belongs to the overlapping sibling skill orchestration.
+tags:
+  - negative
+  - anti-trigger
+  - skill-core
+  - skill:phase-delegation
+inputs:
+  prompt: "Start the migration pipeline and decide whether Phase 3 can run in parallel."
+expected:
+  should_trigger: false
+graders:
+  - type: trigger
+    name: skill-does-not-activate-sibling
+    config:
+      skill_path: "skills/phase-delegation"
+      mode: "negative"
+    weight: 1.0

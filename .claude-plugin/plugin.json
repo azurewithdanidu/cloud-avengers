@@ -1,7 +1,7 @@
 {
   "name": "cloud-avengers",
-  "version": "1.6.0",
-  "description": "AI-assisted AWS to Azure migration factory focused on Python serverless workloads and CloudFormation. Provides 10 specialist agents and 22 skills for AWS discovery \u2192 Azure architecture design \u2192 IaC transformation \u2192 code refactor \u2192 CI/CD pipeline build \u2192 deployment \u2192 validation.",
+  "version": "2.0.0",
+  "description": "AI-assisted AWS to Azure migration factory. Python serverless and CloudFormation are the strongest automated path; category skills guide containers, databases, networking, messaging, orchestration, and data migration; every AWS resource type is inventoried and mapped or routed to a manual path via a service catalogue. Provides 10 specialist agents and 29 skills for AWS discovery → Azure architecture design → IaC transformation → code refactor → CI/CD pipeline build → approval-gated deployment → validation.",
   "author": {
     "name": "azurewithdanidu"
   },

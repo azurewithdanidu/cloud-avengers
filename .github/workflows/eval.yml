@@ -26,11 +26,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Install Waza
         uses: ./.github/actions/install-waza
       - name: Validate eval YAML schemas
         run: waza check
-      - name: Check eval coverage for changed skills and agents
+      - name: Check eval coverage for changed skills and agents (blocking)
+        env:
+          EVAL_COVERAGE_BASE: origin/${{ github.base_ref }}
         run: bash tests/check-eval-coverage.sh
       - name: Validate eval scorecard 1:1 criteria mapping
         run: bash tests/check-eval-scorecard.sh
@@ -46,6 +50,11 @@ jobs:
       - name: Run mock evaluations (no LLM)
         # --tags must be repeated once per tag (StringArrayVar, not comma-split)
         run: waza run tests/evals/cloud-avengers/eval-mock.yaml --tags smoke --tags negative
+      - name: Run per-skill trigger evals (implicit positive + sibling negative, mock)
+        # Informational until every skill description disambiguates its siblings;
+        # remove continue-on-error once tests/evals/run-all-skill-evals.sh passes on dev.
+        continue-on-error: true
+        run: bash tests/evals/run-all-skill-evals.sh
       - name: Upload mock eval results
         if: always()
         uses: actions/upload-artifact@v4

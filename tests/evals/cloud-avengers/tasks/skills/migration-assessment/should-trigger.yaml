@@ -1,14 +1,15 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
 id: eval:skill/migration-assessment/should-trigger
-name: migration-assessment triggers on explicit request
-description: Validates migration-assessment triggers when directly requested.
+name: migration-assessment triggers on an implicit request
+description: Validates migration-assessment triggers from task wording alone; the prompt does not name the skill.
 tags:
   - smoke
   - trigger
   - skill-core
   - skill:migration-assessment
+  - agent:aws-discovery
 inputs:
-  prompt: "Use the migration-assessment skill to assess migration readiness, scope, and risks."
+  prompt: "Score each discovered AWS service for migration complexity, flag the data stores, and write the assessment report."
 expected:
   should_trigger: true
 graders:
@@ -18,4 +19,3 @@ graders:
       skill_path: "skills/migration-assessment"
       mode: "positive"
     weight: 1.0
-

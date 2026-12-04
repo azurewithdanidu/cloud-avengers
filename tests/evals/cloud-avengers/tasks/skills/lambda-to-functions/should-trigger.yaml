@@ -1,14 +1,16 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
 id: eval:skill/lambda-to-functions/should-trigger
-name: lambda-to-functions triggers on explicit request
-description: Validates lambda-to-functions triggers when directly requested.
+name: lambda-to-functions triggers on an implicit request
+description: Validates lambda-to-functions triggers from task wording alone; the prompt does not name the skill.
 tags:
   - smoke
   - trigger
   - skill-core
   - skill:lambda-to-functions
+  - agent:code-refactor
+  - agent:pipeline-builder-agent
 inputs:
-  prompt: "Use the lambda-to-functions skill to migrate AWS Lambda handlers to Azure Functions."
+  prompt: "Rewrite this Python Lambda handler with an SQS event source as an Azure Function using the v2 programming model."
 expected:
   should_trigger: true
 graders:
@@ -18,4 +20,3 @@ graders:
       skill_path: "skills/lambda-to-functions"
       mode: "positive"
     weight: 1.0
-

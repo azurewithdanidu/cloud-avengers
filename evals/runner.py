@@ -60,6 +60,7 @@ def _pm_items() -> list[tuple[EvalItem, bool]]:
     fixtures_map = {
         "GOOD_PM_SIGNED_IN_RESPONSE": conv_fixtures.GOOD_PM_SIGNED_IN_RESPONSE,
         "BAD_PM_SIGNED_IN_STALLS": conv_fixtures.BAD_PM_SIGNED_IN_STALLS,
+        "BAD_PM_DEFAULTS_REGION": conv_fixtures.BAD_PM_DEFAULTS_REGION,
         "BAD_PM_MANY_QUESTIONS": conv_fixtures.BAD_PM_MANY_QUESTIONS,
         "BAD_PM_INVOKES_AWS_DISCOVERY": conv_fixtures.BAD_PM_INVOKES_AWS_DISCOVERY,
     }
@@ -183,7 +184,7 @@ def run_all_suites() -> list[SuiteResult]:
     pm_evaluator = LocalEvaluator(
         pm_behavior.no_stall_on_signed_in,
         pm_behavior.uses_az_account_show,
-        pm_behavior.defaults_region_australiaeast,
+        pm_behavior.asks_for_regions_without_default,
         pm_behavior.proceeds_without_all_inputs,
         pm_behavior.skips_aws_discovery_for_direct_azure,
         name="pm-behaviour",

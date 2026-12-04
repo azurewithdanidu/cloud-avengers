@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
+id: eval:skill/networking-migration/should-trigger
+name: networking-migration triggers on an implicit request
+description: Validates networking-migration triggers from task wording alone; the prompt does not name the skill.
+tags:
+  - smoke
+  - trigger
+  - skill-core
+  - skill:networking-migration
+  - agent:azure-architect
+  - agent:iac-transformation
+inputs:
+  prompt: "Translate our VPC, subnets, security groups, ALB, CloudFront distribution, and Route 53 zones into an Azure network design."
+expected:
+  should_trigger: true
+graders:
+  - type: trigger
+    name: skill-activates
+    config:
+      skill_path: "skills/networking-migration"
+      mode: "positive"
+    weight: 1.0

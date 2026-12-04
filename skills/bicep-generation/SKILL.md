@@ -1,49 +1,41 @@
 ---
 name: bicep-generation
-description: 'Generate secure Azure Bicep templates as grouped, subscription-scoped orchestrator files (main.<group>.bicep) that call AVM modules directly. Use when: writing outputs/bicep-templates/main.*.bicep, defining parameters and outputs, applying naming conventions, or validating that IaC matches the architecture design contract. No local module files.'
+description: 'Apply the file-level Bicep conventions inside each main.<group>.bicep: header block, parameter decorators, deterministic naming (including the single resource-group naming rule), required outputs, secure defaults, and anti-patterns. Use when: writing or reviewing parameters, variables, names, or outputs in outputs/bicep-templates, or checking generated Bicep against the design document. DO NOT USE FOR: deciding which main.<group>.bicep file or resource group a resource belongs in, group deployment order, AVM module selection or version pinning, or the no-local-module rule (use module-organization).'
 ---
 
 # Bicep Generation Skill
 
 ## Purpose
 
-Produce deployment-ready Azure Bicep that is secure, environment-aware, and explicit enough for human review and automated deployment — organized as a small number of grouped, subscription-scoped orchestrator files (see `module-organization` skill for the group boundaries) rather than a single `main.bicep` plus local `modules/*.bicep` wrapper files.
+Make every `main.<group>.bicep` file secure, environment-aware, and explicit enough for human review and automated deployment. This skill covers what goes inside a group file. Which group files exist, which AVM module each resource uses, how groups reference each other, and the no-local-module rule are owned by `skills/module-organization/SKILL.md`; follow that skill first.
 
 ## When to Use
 
-- When translating Section 5 of `design-document.md` into `main.<group>.bicep` files
+- When writing the contents of a `main.<group>.bicep` file from section `5. Bicep Module Spec` of `design-document.md`
 - When reviewing or repairing generated Bicep
-- When creating environment parameter files for dev, staging, and prod
-- When validation finds drift between design and IaC
+- When naming any Azure resource or resource group
+- When validation finds drift between the design and the IaC
 
 ## Inputs
 
 | Path | Why it matters |
 |---|---|
-| `outputs/azure-architecture-output/design-document.md` | Source of truth for Section 5 resource specifications |
-| `outputs/bicep-templates/` | Target output directory — flat, no `modules/` subdirectory |
-| `outputs/bicep-templates/parameters/<env>/` | Target directory for per-group, per-environment parameter files |
+| `outputs/azure-architecture-output/design-document.md` | Section `5. Bicep Module Spec`: parameters, outputs, security controls, environment differences per resource |
+| `outputs/bicep-templates/main.<group>.bicep` | Group files laid out per `module-organization` |
 
 ## Outputs
 
-| Path | Result |
-|---|---|
-| `outputs/bicep-templates/main.networking.bicep`, `main.security.bicep`, `main.data.bicep`, `main.monitoring.bicep`, `main.messaging.bicep`, `main.compute.bicep` | Subscription-scoped orchestrator files — see `module-organization` skill for group boundaries |
-| `outputs/bicep-templates/parameters/dev/<group>.bicepparam` | Dev parameter file per group |
-| `outputs/bicep-templates/parameters/staging/<group>.bicepparam` | Staging parameter file per group |
-| `outputs/bicep-templates/parameters/prod/<group>.bicepparam` | Prod parameter file per group |
+Conventions applied inside `outputs/bicep-templates/main.<group>.bicep`. Parameter files are produced by `skills/parameter-management/SKILL.md`.
 
 ## Process
 
 ### 1. Start from the architecture contract
 
-1. Read Section 5 of `outputs/azure-architecture-output/design-document.md` in full.
-2. List every resource required.
-3. Assign each resource to a group file per the `module-organization` skill.
-4. Decide which parameters belong at the group-file level (most of them — each group file is self-contained).
-5. Write the header block, parameters, variables, resources/AVM module calls, and outputs in that order.
+1. Read section `5. Bicep Module Spec` of `outputs/azure-architecture-output/design-document.md` in full.
+2. Take the group assignment and AVM module for each resource from `module-organization`.
+3. Write the header block, parameters, variables, resource group, AVM module calls, and outputs in that order.
 
-### 2. Required Bicep file header comment block
+### 2. Required header comment block
 
 Put this header at the top of every `main.<group>.bicep` file:
 
@@ -51,17 +43,16 @@ Put this header at the top of every `main.<group>.bicep` file:
 /*
   File: main.<group>.bicep
   Purpose: <what this group deploys, e.g. "Storage accounts, Cosmos DB, PostgreSQL">
-  Source: outputs/azure-architecture-output/design-document.md Section 5
+  Source: outputs/azure-architecture-output/design-document.md, section 5. Bicep Module Spec
   Inputs: <comma-separated parameter names>
-  Outputs: <one resourceId/name/principalId triplet per resource other groups may reference>
+  Outputs: resourceGroupName, plus a resourceId/name/principalId triplet per resource other groups may reference
   Notes: No hardcoded secrets, no inline resource-name interpolation, API versions 2023 or newer.
-    No local module files — every resource below is an AVM module call or an `existing` lookup.
 */
 ```
 
 ### 3. Mandatory parameter decorator patterns
 
-Every public parameter must include a description. Apply range or allowed-value decorators where the contract requires them.
+Every parameter includes `@description`. Apply range or allowed-value decorators where the contract requires them. Every group file declares at least these parameters:
 
 ```bicep
 @description('Short workload identifier used in resource naming.')
@@ -76,87 +67,69 @@ param workload string
 ])
 param environment string
 
-@description('Azure region short code such as aue or ause.')
-@minLength(2)
-param regionCode string
+@description('Azure region for every resource in this group. Supplied by the orchestrator; no default.')
+param location string
 
-@description('Tags applied to every resource in this module.')
+@description('Short region code used in names, for example aue for australiaeast.')
+@minLength(2)
+param regionAbbr string
+
+@description('Tags applied to every resource in this group.')
 param tags object
 ```
 
-Recommended additional decorators when the contract needs them:
-
-- `@maxLength()` for globally constrained names
-- `@secure()` for secrets or protected values
-- `@minValue()` / `@maxValue()` for numeric capacity settings
-
+Add `@maxLength()` for globally constrained names, `@secure()` for secrets, and `@minValue()` / `@maxValue()` for numeric capacity settings.
 
 ### 4. Naming, outputs, and anti-patterns
 
-- **Naming conventions:** derive every resource name deterministically from `workload`/`environment`/`region` parameters — see [references/naming-conventions.md](references/naming-conventions.md) for the pattern table. Use the **exact same formula** in every group file that needs an `existing` lookup for that resource.
-- **Required outputs:** every resource another group or a downstream agent may need must output `resourceId` (string), `name` (string), and `principalId` (string, empty if the resource has no identity). Add `hostname`, `endpoint`, `privateEndpointId`, or `connectionSettingName` when relevant.
-- **Anti-patterns:** see [references/anti-patterns.md](references/anti-patterns.md) for the full reject list (hardcoded IDs/secrets, old API versions, missing `scope: rg`, local module files, etc.).
+- **Naming:** derive every name deterministically from `workload`, `environment`, and `regionAbbr`; see [references/naming-conventions.md](references/naming-conventions.md). That file holds the only resource group naming rule (`rg-<workload>-<group>-<env>-<regionAbbr>`). Use the exact same formula in every group file that needs an `existing` lookup for that resource.
+- **Required outputs:** every group file outputs `resourceGroupName`. Every resource another group or a downstream agent may need outputs `resourceId`, `name`, and `principalId` (empty string if it has no identity). Add `hostname`, `endpoint`, or `privateEndpointId` when relevant.
+- **Anti-patterns:** [references/anti-patterns.md](references/anti-patterns.md).
 
-### 5. Subscription-scope, grouped orchestrator pattern (Mandatory)
+### 5. Subscription scope
 
-Every `main.<group>.bicep` creates (idempotently ensures) the shared resource group and **MUST** be subscription-scoped — see [references/subscription-scope-pattern.md](references/subscription-scope-pattern.md) for the required structure, parameter file entries, and correct vs. forbidden deployment commands.
+Every group file is subscription-scoped and creates its own resource group; the full required structure and the parameter-file shape are in [references/subscription-scope-pattern.md](references/subscription-scope-pattern.md). A complete example with an AVM module call and a cross-group `existing` lookup is in [references/module-skeleton-example.md](references/module-skeleton-example.md).
 
-### 6. Example: direct AVM module call + cross-group `existing` lookup
+### 6. Validation workflow
 
-See [references/module-skeleton-example.md](references/module-skeleton-example.md) for a complete example showing the header block, decorators, naming, an AVM module call, and an `existing` lookup into another group's resource.
-
-### 7. Validation workflow
-
-1. Ensure every group file has the required header block.
-2. Ensure every parameter has `@description`.
-3. Ensure any bounded string or enum-like parameter also has `@minLength` or `@allowed` as applicable.
-4. Ensure every resource other groups may reference emits `resourceId`, `name`, and `principalId`.
-5. Ensure every group file declares `targetScope = 'subscription'` and that every AVM module call has `scope: rg`.
-6. Build and sanity-check every group file — there is no single template to check.
+1. Every group file has the header block.
+2. Every parameter has `@description`; bounded strings and enums also have `@minLength` or `@allowed`.
+3. Every group file outputs `resourceGroupName`, and every referenced resource outputs `resourceId`, `name`, and `principalId`.
+4. Every group file declares `targetScope = 'subscription'` and every AVM module call has `scope: rg` (or `scope: resourceGroup(<owning RG>)` for a cross-group role assignment).
+5. Run the shared validator in syntax-only mode and require exit code 0:
 
 ```bash
-# Syntax check — repeat for every group file
-for f in outputs/bicep-templates/main.*.bicep; do
-  az bicep build --file "$f"
-done
-
-# Subscription-scope what-if (must use sub — not group) — one group at a time
-az deployment sub what-if \
-  --location australiaeast \
-  --template-file outputs/bicep-templates/main.compute.bicep \
-  --parameters @outputs/bicep-templates/parameters/dev/compute.bicepparam
+bash skills/module-organization/scripts/validate-bicep.sh --bicep-root <workspace>/outputs/bicep-templates
 ```
 
-### 8. Edge Cases / Failure Modes
+Generation never deploys. Subscription-scope what-if and deployment happen in Phase 3d (`skills/what-if-validation/SKILL.md`, `azure-deployer`) after approval.
+
+### 7. Edge Cases / Failure Modes
 
 - **No managed identity on a resource:** still output `principalId` as an empty string to keep the contract stable.
-- **Global naming collision:** introduce a suffix variable or parameter rather than changing the naming scheme ad hoc.
-- **One resource type needs an older API version:** escalate to architecture or document the exception explicitly; the default rule is 2023 or newer.
-- **Design document omits a required resource:** do not invent its purpose; route the issue back to architecture.
+- **Global naming collision:** introduce a suffix parameter rather than changing the naming scheme ad hoc.
+- **One resource type needs an API version older than 2023:** document the exception in `outputs/bicep-templates/README.md`.
+- **Design document omits a required resource:** do not invent its purpose; record an open question and route it back to architecture.
 - **Private endpoint requirements absent:** if the security design says private networking is mandatory, treat the omission as a contract issue.
-- **A group needs a resource from another group that hasn't deployed yet:** this is a deployment-order defect, not a Bicep defect — fix the CI/CD sequencing (see `module-organization` skill's deployment order), never add a local module or cross-file `dependsOn` to work around it.
+- **A group needs a resource from another group that has not deployed yet:** this is a deployment-order defect, not a Bicep defect; see the deployment order in `module-organization`. Never add a cross-file `dependsOn` to work around it.
 
 ## Rules
 
-- **No local module files.** Call AVM modules directly inside the relevant `main.<group>.bicep`.
-- **Every public parameter must have `@description`.**
-- **Use `@minLength` and `@allowed` whenever the contract implies them.**
-- **No inline interpolation in resource names; compute names in variables first.**
-- **No API versions older than 2023.**
-- **Every resource other groups may reference must output `resourceId`, `name`, and `principalId`.**
-- **Every `main.<group>.bicep` MUST declare `targetScope = 'subscription'`.** Using `targetScope = 'resourceGroup'` makes `az deployment group create` fail because the group doesn't exist yet.
-- **Every AVM module call MUST include `scope: rg`.** Omitting it silently deploys to the wrong scope and causes cryptic errors.
-- **Deploy each group file with `az deployment sub create --location <region>`.** Never use `az deployment group create`.
-- **Never use `resourceGroup().location` inside a subscription-scoped template.** Use the `location` parameter instead.
-- **Never pass values between group files via module outputs.** Use `existing` resource lookups with a matching naming formula instead.
+- Group layout, AVM module choice, cross-group references, and the no-local-module rule: follow `skills/module-organization/SKILL.md`.
+- Every parameter has `@description`; use `@minLength` and `@allowed` whenever the contract implies them.
+- No inline interpolation in resource names; compute names in variables first.
+- Resource group names come only from the rule in [references/naming-conventions.md](references/naming-conventions.md), computed inside the file, never passed as a free-form parameter.
+- No API versions older than 2023 without a documented exception.
+- `location` has no default and comes from parameters; never use `resourceGroup().location` in a subscription-scoped file.
+- Every group file outputs `resourceGroupName`; every referenced resource outputs `resourceId`, `name`, and `principalId`.
+- No secrets in Bicep or `.bicepparam` values; use `@secure()` and Key Vault references.
 
 ## Best Practices
 
-- Keep each `main.<group>.bicep` focused on its one group — split further if a group grows unwieldy (see `module-organization` skill's default-group deviation guidance).
 - Put environment differences in `.bicepparam` files instead of branching inside a group file.
-- Prefer consistent variable names like `functionAppName`, `serviceBusNamespaceName`, and `keyVaultName` — reused verbatim across group files for `existing` lookups.
+- Prefer consistent variable names like `functionAppName`, `serviceBusNamespaceName`, and `keyVaultName`, reused verbatim across group files for `existing` lookups.
 - Reuse the same `tags` object shape across group files for auditability.
-- Make outputs predictable so other group files and CI/CD workflows can compute matching `existing` lookups without file-specific logic.
+- Make outputs predictable so other group files and CI/CD workflows can compute matching lookups without file-specific logic.
 
 ---
 
@@ -174,9 +147,8 @@ az deployment sub what-if \
 | Bicep outputs | https://learn.microsoft.com/en-us/azure/azure-resource-manager/bicep/outputs |
 | Bicep decorators | https://learn.microsoft.com/en-us/azure/azure-resource-manager/bicep/parameters#parameter-decorators |
 | bicepconfig.json reference | https://learn.microsoft.com/en-us/azure/azure-resource-manager/bicep/bicep-config |
-| `az bicep build` CLI reference | https://learn.microsoft.com/en-us/cli/azure/bicep#az-bicep-build |
-| `az deployment sub create` CLI | https://learn.microsoft.com/en-us/cli/azure/deployment/sub#az-deployment-sub-create |
-| `az deployment sub what-if` CLI | https://learn.microsoft.com/en-us/azure/azure-resource-manager/bicep/deploy-what-if |
+| Bicep CLI build reference | https://learn.microsoft.com/en-us/azure/azure-resource-manager/bicep/bicep-cli |
+| Bicep what-if (used in Phase 3d) | https://learn.microsoft.com/en-us/azure/azure-resource-manager/bicep/deploy-what-if |
 | `uniqueString()` function | https://learn.microsoft.com/en-us/azure/azure-resource-manager/bicep/bicep-functions-string#uniquestring |
 | Azure Verified Modules (AVM) | https://azure.github.io/Azure-Verified-Modules/ |
 | AVM Bicep resource modules index | https://azure.github.io/Azure-Verified-Modules/indexes/bicep/bicep-resource-modules/ |

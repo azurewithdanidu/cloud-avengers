@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
+id: eval:skill/step-functions-to-durable-functions/should-not-trigger
+name: step-functions-to-durable-functions stays silent on a eventing-and-messaging request
+description: Validates step-functions-to-durable-functions does not trigger on a prompt that belongs to the overlapping sibling skill eventing-and-messaging.
+tags:
+  - negative
+  - anti-trigger
+  - skill-core
+  - skill:step-functions-to-durable-functions
+inputs:
+  prompt: "Replace our SNS topic with SQS subscribers by an Azure messaging service with per-subscriber filters."
+expected:
+  should_trigger: false
+graders:
+  - type: trigger
+    name: skill-does-not-activate-sibling
+    config:
+      skill_path: "skills/step-functions-to-durable-functions"
+      mode: "negative"
+    weight: 1.0

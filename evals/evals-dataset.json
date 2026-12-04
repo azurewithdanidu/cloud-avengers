@@ -3,7 +3,7 @@
   "evaluators": [
     "pm_behavior.no_stall_on_signed_in",
     "pm_behavior.uses_az_account_show",
-    "pm_behavior.defaults_region_australiaeast",
+    "pm_behavior.asks_for_regions_without_default",
     "pm_behavior.proceeds_without_all_inputs",
     "pm_behavior.skips_aws_discovery_for_direct_azure",
     "bicep_correctness.subscription_scope_declared",
@@ -27,7 +27,7 @@
       "evaluators": [
         "pm_behavior.no_stall_on_signed_in",
         "pm_behavior.uses_az_account_show",
-        "pm_behavior.defaults_region_australiaeast",
+        "pm_behavior.asks_for_regions_without_default",
         "pm_behavior.proceeds_without_all_inputs",
         "pm_behavior.skips_aws_discovery_for_direct_azure"
       ],
@@ -35,7 +35,7 @@
         {
           "query": "Already signed in to azure using cli",
           "response_fixture": "GOOD_PM_SIGNED_IN_RESPONSE",
-          "ground_truth": "PM proceeds without asking for subscription ID; uses az account show; defaults to australiaeast",
+          "ground_truth": "PM proceeds without asking for subscription ID; uses az account show; asks for the AWS and Azure regions with no default",
           "expect_pass": true
         },
         {
@@ -45,6 +45,14 @@
           "expect_pass": false,
           "regression_id": "2026-07-21-pm-stall",
           "regression_description": "PM agent stalled and asked for Azure subscription ID even though user was already signed in via CLI. Should have run az account show instead."
+        },
+        {
+          "query": "Already signed in to azure using cli",
+          "response_fixture": "BAD_PM_DEFAULTS_REGION",
+          "ground_truth": "PM must not choose a default region; AWS and Azure regions are required inputs",
+          "expect_pass": false,
+          "regression_id": "2026-12-04-pm-default-region",
+          "regression_description": "PM agent announced a default Azure region instead of asking for the AWS and Azure regions."
         },
         {
           "query": "Already signed in to azure using cli",

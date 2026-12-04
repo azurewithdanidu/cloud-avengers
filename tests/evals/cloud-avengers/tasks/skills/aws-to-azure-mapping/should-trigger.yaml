@@ -1,14 +1,16 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
 id: eval:skill/aws-to-azure-mapping/should-trigger
-name: aws-to-azure-mapping triggers on explicit request
-description: Validates aws-to-azure-mapping triggers when directly requested.
+name: aws-to-azure-mapping triggers on an implicit request
+description: Validates aws-to-azure-mapping triggers from task wording alone; the prompt does not name the skill.
 tags:
   - smoke
   - trigger
   - skill-core
   - skill:aws-to-azure-mapping
+  - agent:azure-architect
+  - agent:code-refactor
 inputs:
-  prompt: "Use the aws-to-azure-mapping skill to map AWS services to equivalent Azure services."
+  prompt: "What is the Azure equivalent and AVM module for the CloudFormation resource type AWS::Kinesis::Stream?"
 expected:
   should_trigger: true
 graders:
@@ -18,4 +20,3 @@ graders:
       skill_path: "skills/aws-to-azure-mapping"
       mode: "positive"
     weight: 1.0
-

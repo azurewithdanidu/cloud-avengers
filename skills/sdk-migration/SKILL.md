@@ -1,6 +1,6 @@
 ---
 name: sdk-migration
-description: Replace AWS SDK calls with Azure SDK equivalents — Python (boto3), Node.js/TypeScript (@aws-sdk), and Java (AWS SDK v2) package mapping, client instantiation, authentication, and runtime gotchas
+description: 'Replace AWS SDK calls with Azure SDK equivalents: Python boto3 (full path), Node.js/TypeScript @aws-sdk (partial path), and Java AWS SDK v2 (reference for manual migrations), with package mapping, DefaultAzureCredential clients, env var renames, error and retry mapping, and a residual-SDK scanner. Use when: rewriting Lambda or application code that imports boto3, @aws-sdk, or software.amazon.awssdk, updating requirements.txt or package.json, or verifying no AWS SDK residue remains with scan-aws-sdk.'
 ---
 
 
@@ -9,6 +9,8 @@ description: Replace AWS SDK calls with Azure SDK equivalents — Python (boto3)
 ## Purpose
 
 Replace every boto3 (Python), `@aws-sdk` (Node.js/TypeScript), and AWS SDK v2 (Java) API call with the correct Azure SDK equivalent, ensuring no AWS SDK dependencies remain in refactored output files.
+
+Coverage follows the runtime routing in `skills/lambda-to-functions/SKILL.md`: Python is automated by code-refactor, Node.js is automated with mandatory human review, and Java is a manual migration where `references/java-sdk-mappings.md` supports the person doing the rewrite. code-refactor does not rewrite Java files.
 
 ## When to Use
 
@@ -39,20 +41,16 @@ When rewriting Lambda source files or other application code that contains boto3
 3. Apply the matching pattern from the reference file, then replace the import block at the top of the file.
 4. Add the required packages from [references/package-reference.md](references/package-reference.md) to `outputs/azure-functions/requirements.txt` (or `package.json` / `pom.xml`).
 5. Rename any environment variables per [references/env-and-error-mapping.md](references/env-and-error-mapping.md), watching for reserved Azure Functions names.
-6. Run validation: `grep -rn "boto3\|@aws-sdk" outputs/azure-functions/` must return no matches.
+6. Run validation: `bash skills/sdk-migration/scripts/scan-aws-sdk.sh outputs/azure-functions` must exit 0.
 
 ---
 
 ## Python Runtime Gotchas (Read First)
 
-**Python 3.13 is NOT supported** by Azure Functions v4 — it crashes the worker process with a `0xC0000005` Access Violation. Supported versions: **Python 3.9, 3.10, 3.11 only**.
+Use the Python version chosen by the rule in `skills/lambda-to-functions/SKILL.md` (a GA Azure Functions version at least the Lambda runtime, default 3.12; above 3.12 needs Flex Consumption). Create the local virtual environment with that exact version:
 
 ```bash
-# Always create .venv using Python 3.11
-python3.11 -m venv .venv
-
-# If Python 3.11 is not installed (Linux):
-sudo apt install python3.11 python3.11-venv
+python3.12 -m venv .venv   # replace 3.12 with the version from design-document Section 6
 ```
 
 Azure Functions Core Tools must be v4:
@@ -70,9 +68,9 @@ Load only the file relevant to the current task — do not load all of them:
 |---|---|
 | [references/python-sdk-mappings.md](references/python-sdk-mappings.md) | Refactoring a `boto3` source file (Storage, DynamoDB, SQS, Secrets Manager, Lambda handler patterns) |
 | [references/nodejs-sdk-mappings.md](references/nodejs-sdk-mappings.md) | Refactoring an `@aws-sdk` source file (S3, DynamoDB, EventBridge patterns) |
-| [references/java-sdk-mappings.md](references/java-sdk-mappings.md) | Refactoring a `software.amazon.awssdk` source file (S3, DynamoDB, SQS, Secrets Manager, SNS patterns) |
+| [references/java-sdk-mappings.md](references/java-sdk-mappings.md) | Supporting a manual Java migration of a `software.amazon.awssdk` source file (S3, DynamoDB, SQS, Secrets Manager, SNS patterns); not used by code-refactor automation |
 | [references/package-reference.md](references/package-reference.md) | Updating `requirements.txt`, `package.json`, or `pom.xml` with Azure SDK packages |
-| [references/env-and-error-mapping.md](references/env-and-error-mapping.md) | Renaming environment variables or translating AWS error codes/handling to Azure equivalents |
+| [references/env-and-error-mapping.md](references/env-and-error-mapping.md) | Renaming environment variables, translating AWS error codes, or porting retry and consistency assumptions |
 
 ---
 
@@ -83,7 +81,8 @@ Load only the file relevant to the current task — do not load all of them:
 - **Never call Key Vault SDK at runtime for secrets** unless the secret changes frequently — prefer app setting Key Vault references.
 - **Never use `CONTAINER_NAME`** as an env var name — use `BLOB_CONTAINER_NAME` instead (reserved name).
 - **Always update `requirements.txt`** with every new Azure package added.
-- **Always use Python 3.11** — 3.12 and 3.13 are not supported by Azure Functions v4.
+- Use the Python version from design-document Section 6 everywhere (virtual environment, `.python-version`, workflow).
+- Port retry and consistency behavior explicitly; see the retry and consistency section in `references/env-and-error-mapping.md`.
 
 ## Outputs
 
@@ -100,17 +99,21 @@ Load only the file relevant to the current task — do not load all of them:
 | `scripts/scan-aws-sdk.ps1` | Scans output code for residual AWS SDK imports; exits 1 if any found |
 | `scripts/scan-aws-sdk.sh` | Bash equivalent of the above |
 
-Run after every refactoring pass to verify no AWS SDK references remain:
+Run after every refactoring pass (from the repository root) to verify no AWS SDK references remain. Exit codes: 0 clean, 1 residue found, 2 usage error or missing path.
 
-```powershell
-./scripts/scan-aws-sdk.ps1 -ScanPath "outputs/azure-functions"
+```bash
+bash skills/sdk-migration/scripts/scan-aws-sdk.sh outputs/azure-functions
 ```
 
-Also wire into CI as a gate step before the deployment job:
+```powershell
+pwsh -File skills/sdk-migration/scripts/scan-aws-sdk.ps1 -ScanPath outputs/azure-functions
+```
+
+To gate CI in the application repository, copy the script into that repository (for example `scripts/scan-aws-sdk.sh`) and add a step before the deployment job:
 
 ```yaml
 - name: Scan for AWS SDK residue
-  run: pwsh scripts/scan-aws-sdk.ps1
+  run: bash scripts/scan-aws-sdk.sh "$FUNCTIONS_DIR"
 ```
 
 ---
@@ -153,9 +156,9 @@ Also wire into CI as a gate step before the deployment job:
 ### Best Practices
 
 - **Zero-tolerance for AWS SDK residue:** Run `grep -rn "boto3\|@aws-sdk\|software.amazon.awssdk" outputs/azure-functions/` as the final gate before declaring migration done.
-- **Key Vault references over SDK:** For secrets that don't change at runtime, inject via `@Microsoft.KeyVault(SecretUri=...)` in app settings \u2014 no SDK call, no latency, no token refresh logic needed.
-- **Azure SDK BOM for Java:** Always use the BOM to avoid version conflicts between Azure SDK artifacts \u2014 never specify individual artifact versions manually.
-- **`DefaultAzureCredential` is environment-agnostic:** The same code runs on a developer's laptop (`az login`), in CI (environment credentials), and in Azure (managed identity). This is by design \u2014 never override it with `ManagedIdentityCredential` or `ClientSecretCredential`.
+- **Key Vault references over SDK:** For secrets that don't change at runtime, inject via `@Microsoft.KeyVault(SecretUri=...)` in app settings; no SDK call, no latency, no token refresh logic needed.
+- **Azure SDK BOM for Java:** Always use the BOM to avoid version conflicts between Azure SDK artifacts; never specify individual artifact versions manually.
+- **`DefaultAzureCredential` is environment-agnostic:** The same code runs on a developer's laptop (`az login`), in CI (environment credentials), and in Azure (managed identity). This is by design; never override it with `ManagedIdentityCredential` or `ClientSecretCredential`.
 
 ---
 

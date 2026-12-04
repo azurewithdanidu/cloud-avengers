@@ -9,12 +9,18 @@
 #
 # Behaviour:
 #   - Reads aws-inventory.json
-#   - If migration-assessment.md exists, parses the Service Complexity Matrix
-#   - Otherwise applies default complexity rules by AWS service type
+#   - If assessment-report.md (or legacy migration-assessment.md) exists beside it,
+#     parses the Service Complexity Matrix
+#   - Otherwise applies the default tiers from references/complexity-scoring.md
+#     ("Script default tiers"): Lambda is never Low; services without a default tier,
+#     and services with resources in unmapped_resources, are High and reported on
+#     stderr as "UNMAPPED: <service>"
 #   - Prints a per-service summary table and overall totals
 #
 # Exit codes:
-#   Always exits 0 (reporting only)
+#   0 = summary printed
+#   1 = inventory missing or invalid
+#   2 = usage error
 
 set -euo pipefail
 
@@ -23,8 +29,11 @@ usage() {
 Usage: ./score-complexity.sh [path-to-aws-inventory.json]
 
 Read aws-inventory.json and print a quick migration complexity summary.
-If migration-assessment.md exists beside the inventory file, the script parses the
-Service Complexity Matrix. Otherwise it applies default complexity rules.
+If assessment-report.md (or legacy migration-assessment.md) exists beside the
+inventory file, the script parses its Service Complexity Matrix. Otherwise it applies
+the default tiers in references/complexity-scoring.md. Services without a default tier
+and services listed in unmapped_resources score High and are printed to stderr as
+"UNMAPPED: <service>".
 USAGE
 }
 
@@ -101,35 +110,46 @@ max_tier() {
   fi
 }
 
+# Splits AWS::<Service>::<Type> into its service and type segments; other values pass through.
+service_candidates() {
+  local value
+  for value in "$@"; do
+    if [[ "$value" =~ ^AWS::([A-Za-z0-9]+)::([A-Za-z0-9]+)$ ]]; then
+      printf '%s\n%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+    elif [[ -n "$value" ]]; then
+      printf '%s\n' "$value"
+    fi
+  done
+}
+
+# Prints the default tier, or nothing when the service has no default tier.
 default_tier_for_service() {
   local service_key="$1"
   local service_type="$2"
   local candidate
   local normalized
 
-  for candidate in "$service_key" "$service_type"; do
+  while IFS= read -r candidate; do
     normalized=$(normalize_service "$candidate")
     case "$normalized" in
-      lambda|awslambda|lambdafunction) echo "Low"; return ;;
+      lambda|awslambda|lambdafunction) echo "Medium"; return ;;
       s3|amazons3) echo "Low"; return ;;
       rds|amazonrds) echo "Medium"; return ;;
       dynamodb|amazondynamodb) echo "Medium"; return ;;
       cognito|amazoncognito) echo "High"; return ;;
       ecs|amazonecs) echo "High"; return ;;
-      eks|amazoneks) echo "Critical"; return ;;
+      eks|amazoneks) echo "High"; return ;;
       elasticache|amazonelasticache) echo "Medium"; return ;;
       sqs|amazonsqs) echo "Low"; return ;;
       sns|amazonsns) echo "Low"; return ;;
-      eventbridge|amazoneventbridge|cloudwatchevents) echo "Medium"; return ;;
-      apigateway|amazonapigateway|restapi|httpapi|websocketapi) echo "Medium"; return ;;
+      eventbridge|amazoneventbridge|cloudwatchevents|events) echo "Medium"; return ;;
+      apigateway|apigatewayv2|amazonapigateway|restapi|httpapi|websocketapi) echo "Medium"; return ;;
       cloudfront|amazoncloudfront) echo "Low"; return ;;
       route53|amazonroute53) echo "Low"; return ;;
       vpc|amazonvpc) echo "Medium"; return ;;
       iam|awsiam) echo "High"; return ;;
     esac
-  done
-
-  echo "Medium"
+  done < <(service_candidates "$service_key" "$service_type")
 }
 
 effort_for_tier() {
@@ -170,6 +190,11 @@ main() {
     usage
     return 0
   fi
+  if [[ "${1:-}" == -* || $# -gt 1 ]]; then
+    usage >&2
+    echo "❌ Unknown option or extra argument: $*" >&2
+    return 2
+  fi
 
   if ! command -v jq >/dev/null 2>&1; then
     echo "❌ jq is required but was not found on PATH." >&2
@@ -178,7 +203,10 @@ main() {
 
   local inventory_path assessment_path matrix_found parsed_rows
   inventory_path="${1:-outputs/aws-migration-artifacts/aws-inventory.json}"
-  assessment_path="$(dirname "$inventory_path")/migration-assessment.md"
+  assessment_path="$(dirname "$inventory_path")/assessment-report.md"
+  if [[ ! -f "$assessment_path" && -f "$(dirname "$inventory_path")/migration-assessment.md" ]]; then
+    assessment_path="$(dirname "$inventory_path")/migration-assessment.md"
+  fi
 
   echo "==> Reading AWS inventory: ${inventory_path}"
   if [[ ! -f "$inventory_path" ]]; then
@@ -231,17 +259,30 @@ main() {
 
   if [[ "$parsed_rows" -eq 0 ]]; then
     echo "==> No usable Service Complexity Matrix found; applying default complexity rules"
-    while IFS=$'\t' read -r service_key service_type count; do
+    while IFS=$'\t' read -r service_key service_type count unmapped; do
       local service_name tier total_effort
       service_name=$(service_display_name "$service_key" "$service_type")
       tier=$(default_tier_for_service "$service_key" "$service_type")
+      if [[ -z "$tier" || "$unmapped" == "true" ]]; then
+        tier="High"
+        echo "UNMAPPED: ${service_key} (${service_type})" >&2
+      fi
       total_effort=$(awk -v base="$(effort_for_tier "$tier")" -v amount="$count" 'BEGIN { printf "%.1f", base * amount }')
 
       SERVICE_COUNTS["$service_name"]=$count
       SERVICE_COMPLEXITY["$service_name"]=$tier
       SERVICE_EFFORTS["$service_name"]=$total_effort
       parsed_rows=$((parsed_rows + 1))
-    done < <(jq -r '.services | to_entries[] | [ .key, (.value.service_type // .key), ((.value.count // (.value.resources | length) // 0) | tostring) ] | @tsv' "$inventory_path")
+    done < <(jq -r '
+      def rkey: [.arn, .resource_arn, .identifier, .resource_id, .id, .name] | map(select(type == "string" and test("\\S"))) | first;
+      ([.unmapped_resources[]? | rkey] | map(select(. != null))) as $unmapped_keys
+      | ([.unmapped_resources[]?.resource_type] | map(select(type == "string"))) as $unmapped_types
+      | .services | to_entries[]
+      | (.value.service_type // .key) as $type
+      | ((.value.resources // []) | any(.[]; (rkey) as $k | $unmapped_keys | any(.[]; . == $k))) as $by_key
+      | ([.value.resources[]?.resource_type // $type] | any(.[]; . as $t | $unmapped_types | any(.[]; . == $t))) as $by_type
+      | [ .key, $type, ((.value.count // (.value.resources | length) // 0) | tostring), (($by_key or $by_type) | tostring) ]
+      | @tsv' "$inventory_path")
   fi
 
   if [[ "$parsed_rows" -eq 0 ]]; then
@@ -289,8 +330,4 @@ main() {
   return 0
 }
 
-if ! main "$@"; then
-  exit 0
-fi
-
-exit 0
+main "$@"

@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
+id: eval:skill/smoke-testing/should-not-trigger
+name: smoke-testing stays silent on a what-if-validation request
+description: Validates smoke-testing does not trigger on a prompt that belongs to the overlapping sibling skill what-if-validation.
+tags:
+  - negative
+  - anti-trigger
+  - skill-core
+  - skill:smoke-testing
+inputs:
+  prompt: "Preview the subscription-scope deployment changes before anything is deployed and block on deletes."
+expected:
+  should_trigger: false
+graders:
+  - type: trigger
+    name: skill-does-not-activate-sibling
+    config:
+      skill_path: "skills/smoke-testing"
+      mode: "negative"
+    weight: 1.0

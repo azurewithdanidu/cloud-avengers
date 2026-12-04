@@ -1,80 +1,57 @@
-# Step 1 — Pre-Deployment Checklist
+# Step 1: Pre-Deployment Checklist
 
-Requires: the subscription-scope gate at the top of `../SKILL.md` has been checked first.
+Requires: the subscription-scope gate in `../SKILL.md`.
 
-Run every check below **for each `main.<group>.bicep` file** in deployment order (networking → security → data → monitoring → messaging → compute) — there is no single template to validate.
+`scripts/run-what-if.sh` (or `.ps1`) automates sections 1, 2, and 4 for every `main.<group>.bicep`, in deployment order (networking, security, data, monitoring, messaging, compute). Use the commands below only to investigate a BLOCKED line. `<azure-region>` is the orchestrator's Azure region; there is no default.
 
-## 1. Bicep Syntax Validation
+## 1. Syntax and ARM Validation
 
 ```bash
-# Bicep syntax check — must exit 0, repeat for every group file
 for f in outputs/bicep-templates/main.*.bicep; do
-  az bicep build --file "$f"
+  az bicep build --file "$f" --stdout > /dev/null
 done
 
-# ARM validation — subscription-scoped (each group file creates the resource group idempotently)
 az deployment sub validate \
-  --location australiaeast \
-  --template-file outputs/bicep-templates/main.data.bicep \
-  --parameters outputs/bicep-templates/parameters/prod/data.bicepparam
-# Expected: validationState: "Valid"
+  --location <azure-region> \
+  --template-file outputs/bicep-templates/main.<group>.bicep \
+  --parameters outputs/bicep-templates/parameters/<env>/<group>.bicepparam
 ```
 
-**Gate:** Deployment MUST NOT proceed if `az bicep build` exits non-zero for any group file, or if `validate` returns errors for any group file.
+Gate: no deployment if `bicep build` or `validate` fails for any group. `validate` also evaluates Deny policies.
 
 ## 2. What-If Dry Run
 
-For each environment (dev, staging, prod) **and each group**, run:
-
 ```bash
 az deployment sub what-if \
-  --location australiaeast \
+  --location <azure-region> \
   --template-file outputs/bicep-templates/main.<group>.bicep \
   --parameters outputs/bicep-templates/parameters/<env>/<group>.bicepparam \
-  --output json > /tmp/whatif-<group>-<env>.json
+  --output json > outputs/deployment/what-if/what-if-<group>-<env>.json
 ```
 
-Parse the output for **blocking conditions** — stop and alert the user if any are found:
-- Any operation with `changeType: "Delete"` on a data resource (Storage Account, Key Vault, Database, Service Bus)
-- Any change to a role assignment at subscription scope
-- Any NSG security rule with `access: "Deny"` being removed
-- Any `changeType: "Modify"` on `publicNetworkAccess` from `Disabled` to `Enabled`
+Blocking: `Delete` on a data resource (Storage Account, Key Vault, database server, Service Bus, Cosmos DB, Redis); `publicNetworkAccess` changed to `Enabled`; a failed or unparseable what-if. Review manually as well: subscription-scope role assignment changes and removal of NSG Deny rules.
 
-Parse for **warning conditions** — log and continue:
-- New resources being created (expected)
-- Tag changes (expected)
-- SKU upgrades (log for cost awareness)
-- A downstream group's `existing` lookup resolving against a resource that hasn't deployed yet (fix deployment order, don't ignore)
+Warnings: new resources, tag changes, SKU changes (cost), and a downstream group's `existing` lookup that targets a resource not yet deployed (fix the order; do not ignore).
 
-## 3. Policy Compliance Check
+## 3. Policy Compliance
 
 ```bash
-az policy state summarize --resource-group $RESOURCE_GROUP
-# Expected: no resources in "Non-compliant" state for Deny policies
+az policy state summarize --subscription <subscription-id>
 ```
 
-Pre-deploy compliance checklist:
-- [ ] All resources will have required tags: `Environment`, `Application`, `Owner`, `CostCenter`
+- [ ] Resources carry the required tags: `Environment`, `Application`, `Owner`, `CostCenter`
 - [ ] No public IPs on services that should be private
-- [ ] Private endpoints configured for PaaS services requiring network isolation
-- [ ] Encryption at rest enabled for all data services
-- [ ] Managed Identity configured for all compute resources
-- [ ] TLS 1.2+ enforced on all endpoints
+- [ ] Private endpoints for PaaS services that need network isolation
+- [ ] Encryption at rest on all data services
+- [ ] Managed identity on all compute
+- [ ] TLS 1.2+ on all endpoints
 
-## 4. Quota / Service Limit Check
+## 4. Regional Availability and Quota
 
-```bash
-az provider show --namespace Microsoft.Web \
-  --query "resourceTypes[?resourceType=='sites']"
-az provider show --namespace Microsoft.Storage \
-  --query "resourceTypes[?resourceType=='storageAccounts']"
-```
+The script blocks any created resource type that `az provider show --namespace <ns>` does not list for the target region, and warns when storage accounts in the region approach 250 per subscription. Also check, for the chosen SKUs:
 
-Quota checklist:
-- [ ] Storage account count within subscription limit (250 per region)
-- [ ] Function App count within region limits
-- [ ] Container App environment quota available (if using Container Apps)
-- [ ] Database SKU available in target region
+- [ ] Each SKU is offered in the region (for example `az functionapp list-flexconsumption-locations`, `az postgres flexible-server list-skus --location <azure-region>`)
+- [ ] vCPU and other usage has headroom (`az vm list-usage --location <azure-region>`, `az quota usage list` where supported)
+- [ ] Record any limit close to exhaustion in the what-if summary
 
-Next (after every group deploys successfully, in order): [Step 2 — Post-Deployment Checklist](02-post-deployment-checklist.md).
-
+Next (after approval and a successful deploy): [Step 2: Post-Deployment Checklist](02-post-deployment-checklist.md).

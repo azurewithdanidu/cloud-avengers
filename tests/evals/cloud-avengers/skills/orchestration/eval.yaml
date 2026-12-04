@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/eval.schema.json
 name: cloud-avengers-orchestration-eval
-description: Skill-level eval suite for orchestration.
+description: Skill-level eval suite for orchestration (implicit positive trigger and sibling negative trigger).
 skill: orchestration
 version: "1.0"
 config:
@@ -16,4 +16,4 @@ metrics:
     description: orchestration trigger correctness.
 tasks:
   - "../../tasks/skills/orchestration/should-trigger.yaml"
-
+  - "../../tasks/skills/orchestration/should-not-trigger.yaml"

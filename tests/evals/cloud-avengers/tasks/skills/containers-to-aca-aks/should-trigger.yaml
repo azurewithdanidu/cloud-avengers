@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
+id: eval:skill/containers-to-aca-aks/should-trigger
+name: containers-to-aca-aks triggers on an implicit request
+description: Validates containers-to-aca-aks triggers from task wording alone; the prompt does not name the skill.
+tags:
+  - smoke
+  - trigger
+  - skill-core
+  - skill:containers-to-aca-aks
+  - agent:azure-architect
+  - agent:iac-transformation
+inputs:
+  prompt: "We run three ECS Fargate services with images in ECR; decide between Container Apps and AKS and map the task definitions."
+expected:
+  should_trigger: true
+graders:
+  - type: trigger
+    name: skill-activates
+    config:
+      skill_path: "skills/containers-to-aca-aks"
+      mode: "positive"
+    weight: 1.0

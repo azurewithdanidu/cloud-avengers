@@ -1,14 +1,15 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
 id: eval:skill/module-organization/should-trigger
-name: module-organization triggers on explicit request
-description: Validates module-organization triggers when directly requested.
+name: module-organization triggers on an implicit request
+description: Validates module-organization triggers from task wording alone; the prompt does not name the skill.
 tags:
   - smoke
   - trigger
   - skill-core
   - skill:module-organization
+  - agent:iac-transformation
 inputs:
-  prompt: "Use the module-organization skill to structure Bicep modules and dependencies cleanly."
+  prompt: "Split the generated infrastructure into grouped subscription-scope Bicep files and resolve the latest AVM module versions."
 expected:
   should_trigger: true
 graders:
@@ -18,4 +19,3 @@ graders:
       skill_path: "skills/module-organization"
       mode: "positive"
     weight: 1.0
-

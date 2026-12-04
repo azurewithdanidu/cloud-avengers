@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/eval.schema.json
 name: cloud-avengers-multi-env-strategy-eval
-description: Skill-level eval suite for multi-env-strategy.
+description: Skill-level eval suite for multi-env-strategy (implicit positive trigger and sibling negative trigger).
 skill: multi-env-strategy
 version: "1.0"
 config:
@@ -16,4 +16,4 @@ metrics:
     description: multi-env-strategy trigger correctness.
 tasks:
   - "../../tasks/skills/multi-env-strategy/should-trigger.yaml"
-
+  - "../../tasks/skills/multi-env-strategy/should-not-trigger.yaml"

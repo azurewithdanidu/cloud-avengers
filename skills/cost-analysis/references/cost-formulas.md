@@ -92,3 +92,17 @@ Reservation comparison:
 - Azure 3-year reserved monthly cost: `$1,480` → monthly savings `$970` → break-even `18.6 months`
 
 If `Monthly_Savings <= 0`, state that there is no break-even under the modeled scenario.
+
+## One-time Data Migration Transfer
+
+Use the per-store volumes from `outputs/azure-architecture-output/data-migration-plan.md`:
+
+- `DataMigration_Egress = sum(store_GB) * AWS_Egress_Rate_Per_GB`
+- Add the transfer tool cost when it is billed (for example Azure Data Factory copy activity or Azure Database Migration Service premium SKU), priced through `cost-estimator`.
+- Report it as a one-time cost in `cost-comparison.md` Section 6 and include it in `Migration_OneTime_Cost`.
+
+## 3-year ROI
+
+- `ROI_3yr_Percent = ((Monthly_Savings * 36) - Migration_OneTime_Cost) / Migration_OneTime_Cost * 100`
+- Compute one value per scenario (PAYG, 1-year, 3-year) using that scenario's `Monthly_Savings`.
+- If `Migration_OneTime_Cost` is unknown, report ROI as "not computable" and say which input is missing.

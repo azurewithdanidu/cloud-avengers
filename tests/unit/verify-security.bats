@@ -54,3 +54,23 @@ SCRIPT="$BATS_TEST_DIRNAME/../../skills/azure-security-patterns/scripts/verify-s
   run bash "$SCRIPT" --totally-wrong-flag
   [ "$status" -ne 0 ]
 }
+
+@test "verify-security.sh records a compliant storage account as PASS only" {
+  mkdir -p "$BATS_TEST_TMPDIR/bin" "$BATS_TEST_TMPDIR/work"
+  cat > "$BATS_TEST_TMPDIR/bin/az" <<'MOCK'
+#!/usr/bin/env bash
+case "$1 $2 $3" in
+  "storage account show") echo '{"publicNetworkAccess":"Disabled","allowBlobPublicAccess":false,"supportsHttpsTrafficOnly":true,"encryption":{"requireInfrastructureEncryption":true}}' ;;
+  "network nsg list") echo '[]' ;;
+esac
+exit 0
+MOCK
+  chmod +x "$BATS_TEST_TMPDIR/bin/az"
+  export PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+  cd "$BATS_TEST_TMPDIR/work"
+  run bash "$SCRIPT" --resource-group rg-orders-data-dev-aue --storage-account-name st1
+  [ "$status" -eq 0 ]
+  grep -q "| Storage publicNetworkAccess | PASS |" outputs/deployment-validation/security-report.md
+  run grep -c "| FAIL |" outputs/deployment-validation/security-report.md
+  [ "$output" = "0" ]
+}

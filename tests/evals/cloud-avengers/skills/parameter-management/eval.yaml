@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/eval.schema.json
 name: cloud-avengers-parameter-management-eval
-description: Skill-level eval suite for parameter-management.
+description: Skill-level eval suite for parameter-management (implicit positive trigger and sibling negative trigger).
 skill: parameter-management
 version: "1.0"
 config:
@@ -16,4 +16,4 @@ metrics:
     description: parameter-management trigger correctness.
 tasks:
   - "../../tasks/skills/parameter-management/should-trigger.yaml"
-
+  - "../../tasks/skills/parameter-management/should-not-trigger.yaml"

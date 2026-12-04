@@ -11,13 +11,17 @@ jobs:
       contents: read
 
     steps:
-      - name: Check for skill changes
+      - name: Check for skill, agent, command, or prompt changes
         uses: dorny/paths-filter@v3
         id: filter
         with:
           filters: |
             skills:
               - 'skills/**'
+              - 'agents/**'
+              - 'commands/**'
+              - '.github/prompts/**'
+              - '.github/scripts/security/**'
 
       - name: Checkout PR HEAD
         if: steps.filter.outputs.skills == 'true'
@@ -41,7 +45,7 @@ jobs:
       - name: Run scan (JSON + SARIF)
         if: steps.filter.outputs.skills == 'true'
         env:
-          SKILL_PATH: skills
+          SKILL_PATHS: skills agents commands .github/prompts
           JSON_OUTPUT: skillspector.json
           SARIF_OUTPUT: skillspector.sarif
         run: bash .github/scripts/security/run-skillspector-scan.sh

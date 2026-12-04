@@ -1,0 +1,110 @@
+name: Catalogue Snapshot Refresh
+
+# Refreshes tests/fixtures/cfn-resource-types.txt (the dated snapshot of AWS CloudFormation
+# resource types used by tests/unit/service-catalogue.bats) and opens a PR to dev when it changes.
+# The PR lists new resource types; catalogue entries are added by hand in that PR.
+
+on:
+  schedule:
+    - cron: '17 3 * * 1'   # Mondays 03:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: catalogue-refresh
+  cancel-in-progress: false
+
+env:
+  BRANCH: automation/catalogue-refresh
+  SNAPSHOT: tests/fixtures/cfn-resource-types.txt
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout dev
+        uses: actions/checkout@v4
+        with:
+          ref: dev
+          fetch-depth: 0
+
+      - name: Regenerate snapshot
+        run: bash .github/scripts/catalogue/refresh-cfn-snapshot.sh --output "$SNAPSHOT"
+
+      - name: Detect changes
+        id: diff
+        run: |
+          # Header lines (# Generated: <date>, spec version) change on every run; only resource-type lines count.
+          if ! git diff -U0 -- "$SNAPSHOT" | grep -qE '^[+-]AWS::'; then
+            git checkout -- "$SNAPSHOT"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Snapshot resource types unchanged."
+            exit 0
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          mkdir -p .catalogue-refresh
+          git diff -U0 -- "$SNAPSHOT" | grep -E '^\+AWS::' | sed 's/^+//' > .catalogue-refresh/added.txt || true
+          git diff -U0 -- "$SNAPSHOT" | grep -E '^-AWS::' | sed 's/^-//' > .catalogue-refresh/removed.txt || true
+          echo "Added: $(wc -l < .catalogue-refresh/added.txt), removed: $(wc -l < .catalogue-refresh/removed.txt)"
+
+      - name: Install bats-core
+        if: steps.diff.outputs.changed == 'true'
+        run: bash .github/scripts/test/install-bats.sh
+
+      - name: Run catalogue completeness test (informational)
+        if: steps.diff.outputs.changed == 'true'
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          if [[ -f tests/unit/service-catalogue.bats ]]; then
+            bats tests/unit/service-catalogue.bats 2>&1 | tee .catalogue-refresh/bats.txt
+          else
+            echo "tests/unit/service-catalogue.bats not found" | tee .catalogue-refresh/bats.txt
+          fi
+
+      - name: Open or update pull request
+        if: steps.diff.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: |
+          DATE=$(date -u +%Y-%m-%d)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add "$SNAPSHOT"
+          git commit -m "chore(catalogue): refresh CloudFormation resource type snapshot ($DATE)"
+          git push --force origin "$BRANCH"
+
+          {
+            echo "Automated refresh of \`$SNAPSHOT\` on $DATE."
+            echo
+            echo "### New resource types"
+            echo '```'
+            head -n 300 .catalogue-refresh/added.txt
+            echo '```'
+            echo
+            echo "### Removed resource types"
+            echo '```'
+            head -n 100 .catalogue-refresh/removed.txt
+            echo '```'
+            echo
+            echo "### service-catalogue.bats result"
+            echo '```'
+            tail -n 60 .catalogue-refresh/bats.txt
+            echo '```'
+            echo
+            echo "Add an entry to \`skills/aws-to-azure-mapping/references/service-catalogue.json\` for every new service prefix (most start as \`tier: manual\`) before merging."
+          } > .catalogue-refresh/body.md
+
+          EXISTING=$(gh pr list --base dev --head "$BRANCH" --state open --json number --jq '.[0].number')
+          if [[ -n "$EXISTING" ]]; then
+            gh pr edit "$EXISTING" --body-file .catalogue-refresh/body.md
+            echo "Updated PR #$EXISTING"
+          else
+            gh pr create --base dev --head "$BRANCH" \
+              --title "chore(catalogue): refresh CloudFormation resource type snapshot ($DATE)" \
+              --body-file .catalogue-refresh/body.md
+          fi

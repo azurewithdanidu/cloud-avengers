@@ -82,12 +82,30 @@ task_scorecard:
       target: 1.0
       weight: 1.0
     status: active
+  - task_id: eval:skill/architecture-design/should-not-trigger
+    owner_type: skill
+    owner_id: architecture-design
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=false
+      target: 1.0
+      weight: 1.0
+    status: active
   - task_id: eval:skill/architecture-diagramming/should-trigger
     owner_type: skill
     owner_id: architecture-diagramming
     criteria:
       metric: trigger_accuracy
       expected_outcome: should_trigger=true
+      target: 1.0
+      weight: 1.0
+    status: active
+  - task_id: eval:skill/architecture-diagramming/should-not-trigger
+    owner_type: skill
+    owner_id: architecture-diagramming
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=false
       target: 1.0
       weight: 1.0
     status: active
@@ -100,12 +118,30 @@ task_scorecard:
       target: 1.0
       weight: 1.0
     status: active
+  - task_id: eval:skill/aws-inventory-scan/should-not-trigger
+    owner_type: skill
+    owner_id: aws-inventory-scan
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=false
+      target: 1.0
+      weight: 1.0
+    status: active
   - task_id: eval:skill/aws-to-azure-mapping/should-trigger
     owner_type: skill
     owner_id: aws-to-azure-mapping
     criteria:
       metric: trigger_accuracy
       expected_outcome: should_trigger=true
+      target: 1.0
+      weight: 1.0
+    status: active
+  - task_id: eval:skill/aws-to-azure-mapping/should-not-trigger
+    owner_type: skill
+    owner_id: aws-to-azure-mapping
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=false
       target: 1.0
       weight: 1.0
     status: active
@@ -118,12 +154,30 @@ task_scorecard:
       target: 1.0
       weight: 1.0
     status: active
+  - task_id: eval:skill/azure-auth-patterns/should-not-trigger
+    owner_type: skill
+    owner_id: azure-auth-patterns
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=false
+      target: 1.0
+      weight: 1.0
+    status: active
   - task_id: eval:skill/azure-security-patterns/should-trigger
     owner_type: skill
     owner_id: azure-security-patterns
     criteria:
       metric: trigger_accuracy
       expected_outcome: should_trigger=true
+      target: 1.0
+      weight: 1.0
+    status: active
+  - task_id: eval:skill/azure-security-patterns/should-not-trigger
+    owner_type: skill
+    owner_id: azure-security-patterns
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=false
       target: 1.0
       weight: 1.0
     status: active
@@ -136,12 +190,30 @@ task_scorecard:
       target: 1.0
       weight: 1.0
     status: active
+  - task_id: eval:skill/bicep-generation/should-not-trigger
+    owner_type: skill
+    owner_id: bicep-generation
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=false
+      target: 1.0
+      weight: 1.0
+    status: active
   - task_id: eval:skill/cost-analysis/should-trigger
     owner_type: skill
     owner_id: cost-analysis
     criteria:
       metric: trigger_accuracy
       expected_outcome: should_trigger=true
+      target: 1.0
+      weight: 1.0
+    status: active
+  - task_id: eval:skill/cost-analysis/should-not-trigger
+    owner_type: skill
+    owner_id: cost-analysis
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=false
       target: 1.0
       weight: 1.0
     status: active
@@ -154,12 +226,30 @@ task_scorecard:
       target: 1.0
       weight: 1.0
     status: active
+  - task_id: eval:skill/cost-estimator/should-not-trigger
+    owner_type: skill
+    owner_id: cost-estimator
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=false
+      target: 1.0
+      weight: 1.0
+    status: active
   - task_id: eval:skill/github-actions-oidc/should-trigger
     owner_type: skill
     owner_id: github-actions-oidc
     criteria:
       metric: trigger_accuracy
       expected_outcome: should_trigger=true
+      target: 1.0
+      weight: 1.0
+    status: active
+  - task_id: eval:skill/github-actions-oidc/should-not-trigger
+    owner_type: skill
+    owner_id: github-actions-oidc
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=false
       target: 1.0
       weight: 1.0
     status: active
@@ -172,12 +262,30 @@ task_scorecard:
       target: 1.0
       weight: 1.0
     status: active
+  - task_id: eval:skill/lambda-to-functions/should-not-trigger
+    owner_type: skill
+    owner_id: lambda-to-functions
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=false
+      target: 1.0
+      weight: 1.0
+    status: active
   - task_id: eval:skill/migration-assessment/should-trigger
     owner_type: skill
     owner_id: migration-assessment
     criteria:
       metric: trigger_accuracy
       expected_outcome: should_trigger=true
+      target: 1.0
+      weight: 1.0
+    status: active
+  - task_id: eval:skill/migration-assessment/should-not-trigger
+    owner_type: skill
+    owner_id: migration-assessment
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=false
       target: 1.0
       weight: 1.0
     status: active
@@ -190,12 +298,30 @@ task_scorecard:
       target: 1.0
       weight: 1.0
     status: active
+  - task_id: eval:skill/module-organization/should-not-trigger
+    owner_type: skill
+    owner_id: module-organization
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=false
+      target: 1.0
+      weight: 1.0
+    status: active
   - task_id: eval:skill/multi-env-strategy/should-trigger
     owner_type: skill
     owner_id: multi-env-strategy
     criteria:
       metric: trigger_accuracy
       expected_outcome: should_trigger=true
+      target: 1.0
+      weight: 1.0
+    status: active
+  - task_id: eval:skill/multi-env-strategy/should-not-trigger
+    owner_type: skill
+    owner_id: multi-env-strategy
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=false
       target: 1.0
       weight: 1.0
     status: active
@@ -208,12 +334,30 @@ task_scorecard:
       target: 1.0
       weight: 1.0
     status: active
+  - task_id: eval:skill/orchestration/should-not-trigger
+    owner_type: skill
+    owner_id: orchestration
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=false
+      target: 1.0
+      weight: 1.0
+    status: active
   - task_id: eval:skill/parameter-management/should-trigger
     owner_type: skill
     owner_id: parameter-management
     criteria:
       metric: trigger_accuracy
       expected_outcome: should_trigger=true
+      target: 1.0
+      weight: 1.0
+    status: active
+  - task_id: eval:skill/parameter-management/should-not-trigger
+    owner_type: skill
+    owner_id: parameter-management
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=false
       target: 1.0
       weight: 1.0
     status: active
@@ -226,12 +370,30 @@ task_scorecard:
       target: 1.0
       weight: 1.0
     status: active
+  - task_id: eval:skill/phase-delegation/should-not-trigger
+    owner_type: skill
+    owner_id: phase-delegation
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=false
+      target: 1.0
+      weight: 1.0
+    status: active
   - task_id: eval:skill/sdk-migration/should-trigger
     owner_type: skill
     owner_id: sdk-migration
     criteria:
       metric: trigger_accuracy
       expected_outcome: should_trigger=true
+      target: 1.0
+      weight: 1.0
+    status: active
+  - task_id: eval:skill/sdk-migration/should-not-trigger
+    owner_type: skill
+    owner_id: sdk-migration
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=false
       target: 1.0
       weight: 1.0
     status: active
@@ -244,12 +406,30 @@ task_scorecard:
       target: 1.0
       weight: 1.0
     status: active
+  - task_id: eval:skill/smoke-testing/should-not-trigger
+    owner_type: skill
+    owner_id: smoke-testing
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=false
+      target: 1.0
+      weight: 1.0
+    status: active
   - task_id: eval:skill/task-tracking/should-trigger
     owner_type: skill
     owner_id: task-tracking
     criteria:
       metric: trigger_accuracy
       expected_outcome: should_trigger=true
+      target: 1.0
+      weight: 1.0
+    status: active
+  - task_id: eval:skill/task-tracking/should-not-trigger
+    owner_type: skill
+    owner_id: task-tracking
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=false
       target: 1.0
       weight: 1.0
     status: active
@@ -262,12 +442,174 @@ task_scorecard:
       target: 1.0
       weight: 1.0
     status: active
+  - task_id: eval:skill/what-if-validation/should-not-trigger
+    owner_type: skill
+    owner_id: what-if-validation
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=false
+      target: 1.0
+      weight: 1.0
+    status: active
   - task_id: eval:skill/workflow-generation/should-trigger
     owner_type: skill
     owner_id: workflow-generation
     criteria:
       metric: trigger_accuracy
       expected_outcome: should_trigger=true
+      target: 1.0
+      weight: 1.0
+    status: active
+  - task_id: eval:skill/workflow-generation/should-not-trigger
+    owner_type: skill
+    owner_id: workflow-generation
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=false
+      target: 1.0
+      weight: 1.0
+    status: active
+  - task_id: eval:skill/iac-transformation/should-trigger
+    owner_type: skill
+    owner_id: iac-transformation
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=true
+      target: 1.0
+      weight: 1.0
+    status: active
+  - task_id: eval:skill/iac-transformation/should-not-trigger
+    owner_type: skill
+    owner_id: iac-transformation
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=false
+      target: 1.0
+      weight: 1.0
+    status: active
+  - task_id: eval:skill/data-migration/should-trigger
+    owner_type: skill
+    owner_id: data-migration
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=true
+      target: 1.0
+      weight: 1.0
+    status: active
+  - task_id: eval:skill/data-migration/should-not-trigger
+    owner_type: skill
+    owner_id: data-migration
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=false
+      target: 1.0
+      weight: 1.0
+    status: active
+  - task_id: eval:skill/containers-to-aca-aks/should-trigger
+    owner_type: skill
+    owner_id: containers-to-aca-aks
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=true
+      target: 1.0
+      weight: 1.0
+    status: active
+  - task_id: eval:skill/containers-to-aca-aks/should-not-trigger
+    owner_type: skill
+    owner_id: containers-to-aca-aks
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=false
+      target: 1.0
+      weight: 1.0
+    status: active
+  - task_id: eval:skill/rds-to-azure-databases/should-trigger
+    owner_type: skill
+    owner_id: rds-to-azure-databases
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=true
+      target: 1.0
+      weight: 1.0
+    status: active
+  - task_id: eval:skill/rds-to-azure-databases/should-not-trigger
+    owner_type: skill
+    owner_id: rds-to-azure-databases
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=false
+      target: 1.0
+      weight: 1.0
+    status: active
+  - task_id: eval:skill/networking-migration/should-trigger
+    owner_type: skill
+    owner_id: networking-migration
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=true
+      target: 1.0
+      weight: 1.0
+    status: active
+  - task_id: eval:skill/networking-migration/should-not-trigger
+    owner_type: skill
+    owner_id: networking-migration
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=false
+      target: 1.0
+      weight: 1.0
+    status: active
+  - task_id: eval:skill/step-functions-to-durable-functions/should-trigger
+    owner_type: skill
+    owner_id: step-functions-to-durable-functions
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=true
+      target: 1.0
+      weight: 1.0
+    status: active
+  - task_id: eval:skill/step-functions-to-durable-functions/should-not-trigger
+    owner_type: skill
+    owner_id: step-functions-to-durable-functions
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=false
+      target: 1.0
+      weight: 1.0
+    status: active
+  - task_id: eval:skill/eventing-and-messaging/should-trigger
+    owner_type: skill
+    owner_id: eventing-and-messaging
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=true
+      target: 1.0
+      weight: 1.0
+    status: active
+  - task_id: eval:skill/eventing-and-messaging/should-not-trigger
+    owner_type: skill
+    owner_id: eventing-and-messaging
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=false
+      target: 1.0
+      weight: 1.0
+    status: active
+  - task_id: eval:negative/skill-generator-agent-meta-request
+    owner_type: agent
+    owner_id: skill-generator-agent
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=false
+      target: 1.0
+      weight: 1.0
+    status: active
+  - task_id: eval:negative/skill-evolution-engine-meta-request
+    owner_type: agent
+    owner_id: skill-evolution-engine
+    criteria:
+      metric: trigger_accuracy
+      expected_outcome: should_trigger=false
       target: 1.0
       weight: 1.0
     status: active

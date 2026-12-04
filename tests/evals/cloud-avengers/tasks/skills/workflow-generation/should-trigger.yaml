@@ -1,14 +1,15 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
 id: eval:skill/workflow-generation/should-trigger
-name: workflow-generation triggers on explicit request
-description: Validates workflow-generation triggers when directly requested.
+name: workflow-generation triggers on an implicit request
+description: Validates workflow-generation triggers from task wording alone; the prompt does not name the skill.
 tags:
   - smoke
   - trigger
   - skill-core
   - skill:workflow-generation
+  - agent:pipeline-builder-agent
 inputs:
-  prompt: "Use the workflow-generation skill to generate GitHub Actions workflows for migration CI/CD."
+  prompt: "Create the GitHub Actions YAML that deploys the Bicep groups, the Function App, and the Static Web App."
 expected:
   should_trigger: true
 graders:
@@ -18,4 +19,3 @@ graders:
       skill_path: "skills/workflow-generation"
       mode: "positive"
     weight: 1.0
-

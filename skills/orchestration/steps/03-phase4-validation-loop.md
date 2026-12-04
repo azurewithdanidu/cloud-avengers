@@ -1,6 +1,8 @@
 # Phase 4 — Validation Repair Loop (MAX_VALIDATION_ITERATIONS = 3)
 
-Requires: Phase 3a, 3b, and 3c all passed artifact checks (see [../references/artifact-checklist.md](../references/artifact-checklist.md)).
+Requires: Phase 3d passed (`outputs/deployment/deployment-log.md` ends with `Status: Succeeded`; see [../references/artifact-checklist.md](../references/artifact-checklist.md)).
+
+Phase 4 is read-only by default. Data-changing smoke tests run only for data stores listed in the Phase 4 write scope of `outputs/deployment/approval-record.md`; otherwise they are SKIPPED. Every redeploy needs fresh approval ([../references/approval-gates.md](../references/approval-gates.md)).
 
 Phase 4 is a self-healing loop — never mark ❌ on the first failure without attempting repair.
 
@@ -18,21 +20,28 @@ A failure can be both A and B. Fix the Bicep (A) AND update the skill and add an
 
 ## Loop Procedure (for each iteration V = 1…3)
 
-**Step 4.V.1** — Invoke @deployment-validation.
+**Step 4.V.1** — Invoke @deployment-validation with the Phase 4 prompt from `skills/phase-delegation/references/phase4-validation.md`, including the approved-scope block.
 
-**Step 4.V.2** — Read `outputs/validation-report.md`.
-- `PASSED` → ✅ done.
-- `FAILED` → categorize all failures per the table above.
+**Step 4.V.2** — Read the first line of `outputs/validation-report.md`.
+- `## Status: PASSED` → ✅ done.
+- `## Status: FAILED` → categorize all failures per the table above.
+- Anything else → the report fails the gate; re-delegate once with the first-line requirement.
 
 **Step 4.V.3** — If any Category C failure: mark Phase 4 ❌ `"Human intervention required"`, stop.
 
 **Step 4.V.4** — Apply fixes (Category B first, then A):
 
-Category B → @skill-evolution-engine:
-```
-Fix the skill/agent that caused or failed to catch: <failures>
-Add new eval check to evals/checks/ + fixture to evals/fixtures/ + entry to evals/evals-dataset.json
-```
+Category B → @skill-evolution-engine, two steps (it never edits without approval):
+
+1. Request a proposal:
+   ```
+   Propose a fix for the skill/agent that caused or failed to catch: <failures>
+   Include a new eval check for evals/checks/, a fixture for evals/fixtures/, and an entry for evals/evals-dataset.json.
+   Return a proposal id and the full diff. Do not edit any file.
+   ```
+2. Show the proposal id and diff to the user and ask for explicit approval.
+   - Approved: re-invoke with `APPROVED: <proposal-id>` so it applies exactly that diff. Append `- <UTC-ISO-8601> skill-evolution proposal <proposal-id> approved by user` under `## Approvals` in `outputs/migration-task-plan.md`.
+   - Declined or no answer: append `- <UTC-ISO-8601> skill-evolution proposal <proposal-id> declined by user` under `## Approvals`, do not apply it, and continue with the Category A fixes. If the failure can only be fixed by the declined change, mark Phase 4 `BLOCKED` with "Skill fix declined" and stop.
 
 Category A → @iac-transformation:
 ```
@@ -46,19 +55,19 @@ Run: `python3 -m evals.run_evals --report evals/evals-report.json`
 - ≥ 90% → proceed to re-deploy.
 - < 90% → fix the failing checks, re-run evals once more. If still < 90% → mark ❌, stop.
 
-**Step 4.V.6** — Re-deploy: re-enter Phase 3 IaC-Deploy loop (counter continues, does not reset). After Phase 3 exits ✅: increment V, return to Step 4.V.1.
+**Step 4.V.6** — Re-deploy: re-run validate-bicep, then Phase 3d at the what-if step. Present the changed files and the new what-if to the user and obtain fresh approval (a new `## Approval <n>` section). Without approval, mark Phase 4 `BLOCKED` with "Awaiting re-deploy approval" and stop. After Phase 3d exits ✅: increment V (the counter continues), return to Step 4.V.1.
 
 **Step 4.V.7** — MAX_ITERATIONS reached: mark ❌, write full report to `outputs/migration-task-plan.md`, stop.
 
 ## Mitigation 1 — Fixture verification after eval code generation
 
-When @skill-evolution-engine writes a new eval check (Python code), the PM MUST immediately run:
+When an approved @skill-evolution-engine proposal adds a new eval check (Python code), the PM MUST immediately run:
 
 ```bash
 python3 -m evals.run_evals --fixture
 ```
 
-If fixture self-test exits non-zero (exit code 2), the new check is buggy. Invoke @skill-evolution-engine again to fix the check before proceeding.
+If fixture self-test exits non-zero (exit code 2), the new check is buggy. Request a new @skill-evolution-engine proposal for the check and repeat the approval step above before proceeding.
 
 **NEVER trust an LLM-generated eval check without running `--fixture`.**
 
