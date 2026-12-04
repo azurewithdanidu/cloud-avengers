@@ -22,7 +22,7 @@ Describe 'OIDC mutation safeguards' {
     }
 
     It 'makes no Azure calls, confirmation reads, or summary writes for WhatIf' {
-        Mock Out-File { throw 'Unexpected summary write' }
+        Mock Out-File { throw 'Unexpected summary write' } -RemoveParameterType Encoding
         & $script:ScriptPath @script:Inputs -WhatIf
         Should -Invoke az -Times 0
         Should -Invoke Read-Host -Times 0
@@ -45,7 +45,7 @@ Describe 'OIDC mutation safeguards' {
         $global:AzCalls = [System.Collections.Generic.List[string]]::new()
         Mock Read-Host { 'APPROVE' }
         Mock New-Item { }
-        Mock Out-File { }
+        Mock Out-File { } -RemoveParameterType Encoding
         Mock az {
             $global:AzCalls.Add(($args -join ' ').Trim())
             $global:LASTEXITCODE = 0
@@ -68,7 +68,7 @@ Describe 'OIDC mutation safeguards' {
         $global:AzCalls = [System.Collections.Generic.List[string]]::new()
         Mock Read-Host { 'APPROVE' }
         Mock New-Item { }
-        Mock Out-File { }
+        Mock Out-File { } -RemoveParameterType Encoding
         Mock az {
             $global:AzCalls.Add(($args -join ' ').Trim())
             $global:LASTEXITCODE = 0
