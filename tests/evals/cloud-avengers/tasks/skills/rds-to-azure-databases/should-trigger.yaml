@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
+id: eval:skill/rds-to-azure-databases/should-trigger
+name: rds-to-azure-databases triggers on an implicit request
+description: Validates rds-to-azure-databases triggers from task wording alone; the prompt does not name the skill.
+tags:
+  - smoke
+  - trigger
+  - skill-core
+  - skill:rds-to-azure-databases
+  - agent:azure-architect
+  - agent:iac-transformation
+inputs:
+  prompt: "Pick the Azure targets for our RDS MySQL instance, Aurora PostgreSQL cluster, and ElastiCache Redis cluster, including HA and SKU."
+expected:
+  should_trigger: true
+graders:
+  - type: trigger
+    name: skill-activates
+    config:
+      skill_path: "skills/rds-to-azure-databases"
+      mode: "positive"
+    weight: 1.0

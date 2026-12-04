@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/eval.schema.json
 name: cloud-avengers-aws-inventory-scan-eval
-description: Skill-level eval suite for aws-inventory-scan.
+description: Skill-level eval suite for aws-inventory-scan (implicit positive trigger and sibling negative trigger).
 skill: aws-inventory-scan
 version: "1.0"
 config:
@@ -16,4 +16,4 @@ metrics:
     description: aws-inventory-scan trigger correctness.
 tasks:
   - "../../tasks/skills/aws-inventory-scan/should-trigger.yaml"
-
+  - "../../tasks/skills/aws-inventory-scan/should-not-trigger.yaml"

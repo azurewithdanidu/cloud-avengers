@@ -58,29 +58,66 @@ Describe "validate-bicep.ps1" {
                 ) | Set-Content $script:Runner
             }
 
-            It 'accepts valid results and rejects failed or malformed results in both skill copies' {
-                foreach ($skill in @('module-organization', 'parameter-management')) {
-                    $validator = Join-Path $PSScriptRoot "../../skills/$skill/scripts/validate-bicep.ps1"
-                    foreach ($json in @('{"properties":{"changes":[]}}', 'not-json', '{}', '{"properties":{"changes":[{}]}}', '{"properties":{"changes":[{"changeType":"Delete","resourceId":"/storageAccounts/test"}]}}')) {
-                        & $script:Pwsh -NoProfile -File $script:Runner -Validator $validator -Root $script:Root -Json $json
-                        if ($json -eq '{"properties":{"changes":[]}}') {
-                            $LASTEXITCODE | Should -Be 0
-                        } else {
-                            $LASTEXITCODE | Should -Not -Be 0 -Because $json
-                        }
+            It 'accepts valid results and rejects failed or malformed results' {
+                foreach ($json in @('{"properties":{"changes":[]}}', 'not-json', '{}', '{"properties":{"changes":[{}]}}', '{"properties":{"changes":[{"changeType":"Delete","resourceId":"/storageAccounts/test"}]}}')) {
+                    & $script:Pwsh -NoProfile -File $script:Runner -Validator $script:ScriptPath -Root $script:Root -Json $json
+                    if ($json -eq '{"properties":{"changes":[]}}') {
+                        $LASTEXITCODE | Should -Be 0
+                    } else {
+                        $LASTEXITCODE | Should -Not -Be 0 -Because $json
                     }
-                    & $script:Pwsh -NoProfile -File $script:Runner -Validator $validator -Root $script:Root -Json '{"properties":{"changes":[]}}' -ExitCode 1
-                    $LASTEXITCODE | Should -Not -Be 0
                 }
+                & $script:Pwsh -NoProfile -File $script:Runner -Validator $script:ScriptPath -Root $script:Root -Json '{"properties":{"changes":[]}}' -ExitCode 1
+                $LASTEXITCODE | Should -Not -Be 0
             }
 
-            It 'rejects a group without parameters in both skill copies' {
+            It "accepts the CLI's top-level changes shape" {
+                & $script:Pwsh -NoProfile -File $script:Runner -Validator $script:ScriptPath -Root $script:Root -Json '{"status":"Succeeded","changes":[]}'
+                $LASTEXITCODE | Should -Be 0
+                & $script:Pwsh -NoProfile -File $script:Runner -Validator $script:ScriptPath -Root $script:Root -Json '{"status":"Succeeded","changes":[{"changeType":"Delete","resourceId":"/storageAccounts/test"}]}'
+                $LASTEXITCODE | Should -Not -Be 0
+            }
+
+            It 'rejects a group without parameters' {
                 "targetScope = 'subscription'" | Set-Content (Join-Path $script:Root 'main.data.bicep')
-                foreach ($skill in @('module-organization', 'parameter-management')) {
-                    $validator = Join-Path $PSScriptRoot "../../skills/$skill/scripts/validate-bicep.ps1"
-                    & $script:Pwsh -NoProfile -File $script:Runner -Validator $validator -Root $script:Root -Json '{"properties":{"changes":[]}}'
-                    $LASTEXITCODE | Should -Not -Be 0
-                }
+                & $script:Pwsh -NoProfile -File $script:Runner -Validator $script:ScriptPath -Root $script:Root -Json '{"properties":{"changes":[]}}'
+                $LASTEXITCODE | Should -Not -Be 0
+            }
+        }
+
+        Context 'Standalone Bicep CLI fallback' {
+            BeforeAll {
+                $script:Pwsh = (Get-Process -Id $PID).Path
+                $script:BicepRoot = Join-Path $TestDrive 'bicep-only'
+                New-Item -ItemType Directory -Path $script:BicepRoot -Force | Out-Null
+                "targetScope = 'subscription'" | Set-Content (Join-Path $script:BicepRoot 'main.compute.bicep')
+                $script:BicepLog = Join-Path $TestDrive 'bicep.log'
+                $script:BicepRunner = Join-Path $TestDrive 'bicep-runner.ps1'
+                @(
+                    'param($Validator, $Root, $Log, [int]$BuildExit = 0, [string]$Environment = "")'
+                    '$env:PATH = ""'
+                    'function bicep {'
+                    '    Add-Content -Path $Log -Value ("bicep " + ($args -join " "))'
+                    '    $global:LASTEXITCODE = if ($args[0] -eq "build") { $BuildExit } else { 0 }'
+                    '}'
+                    'if ($Environment) { & $Validator -BicepRoot $Root -Environment $Environment -Location eastus } else { & $Validator -BicepRoot $Root }'
+                    'exit $LASTEXITCODE'
+                ) | Set-Content $script:BicepRunner
+            }
+
+            It 'uses bicep restore and build when az is absent' {
+                & $script:Pwsh -NoProfile -File $script:BicepRunner -Validator $script:ScriptPath -Root $script:BicepRoot -Log $script:BicepLog
+                $LASTEXITCODE | Should -Be 0
+                $log = Get-Content $script:BicepLog
+                ($log -match '^bicep restore .*main\.compute\.bicep --force$').Count | Should -Be 1
+                ($log -match '^bicep build .*main\.compute\.bicep --stdout$').Count | Should -Be 1
+                & $script:Pwsh -NoProfile -File $script:BicepRunner -Validator $script:ScriptPath -Root $script:BicepRoot -Log $script:BicepLog -BuildExit 1
+                $LASTEXITCODE | Should -Not -Be 0
+            }
+
+            It 'fails closed when what-if is requested without az' {
+                & $script:Pwsh -NoProfile -File $script:BicepRunner -Validator $script:ScriptPath -Root $script:BicepRoot -Log $script:BicepLog -Environment dev
+                $LASTEXITCODE | Should -Not -Be 0
             }
         }
     }

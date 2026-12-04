@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/eval.schema.json
 name: cloud-avengers-task-tracking-eval
-description: Skill-level eval suite for task-tracking.
+description: Skill-level eval suite for task-tracking (implicit positive trigger and sibling negative trigger).
 skill: task-tracking
 version: "1.0"
 config:
@@ -16,4 +16,4 @@ metrics:
     description: task-tracking trigger correctness.
 tasks:
   - "../../tasks/skills/task-tracking/should-trigger.yaml"
-
+  - "../../tasks/skills/task-tracking/should-not-trigger.yaml"

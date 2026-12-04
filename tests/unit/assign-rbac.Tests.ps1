@@ -3,6 +3,10 @@
 .SYNOPSIS
     Unit tests for assign-rbac.ps1 — static analysis only (no Azure calls).
 #>
+# Mocked native az calls run outside the test scope, so recorded calls use global variables.
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidGlobalVars', '')]
+param()
+
 Describe "assign-rbac.ps1" {
     BeforeAll {
         $script:ScriptPath = "$PSScriptRoot/../../skills/azure-auth-patterns/scripts/assign-rbac.ps1"
@@ -95,6 +99,57 @@ Describe "assign-rbac.ps1" {
                     Should -Invoke az -Times 2 -Exactly
                 }
             }
+        }
+    }
+
+    Context 'Cosmos DB data-plane roles' {
+        BeforeAll {
+            $script:CosmosScope = '/subscriptions/sub/resourceGroups/rg-orders-data-dev-aue/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-orders-dev'
+        }
+
+        BeforeEach {
+            $global:AzCalls = [System.Collections.Generic.List[string]]::new()
+            $global:AzListOutput = '[]'
+            Mock Read-Host { 'APPROVE' }
+            Mock az {
+                $global:AzCalls.Add(($args -join ' ').Trim())
+                $global:LASTEXITCODE = 0
+                if (($args -join ' ') -like '*assignment list*') { $global:AzListOutput }
+            }
+        }
+
+        AfterAll {
+            Remove-Variable -Name AzCalls, AzListOutput -Scope Global -ErrorAction SilentlyContinue
+        }
+
+        It 'maps CosmosDBDataReader to the built-in data reader ID' {
+            $script:Content | Should -Match '00000000-0000-0000-0000-000000000001'
+        }
+
+        It 'rejects a scope that is not a Cosmos DB account before any Azure call' {
+            { & $script:ScriptPath -PrincipalId principal -Scope '/subscriptions/sub/resourceGroups/rg' -Role CosmosDBDataContributor } |
+                Should -Throw '*Cosmos DB account resource ID*'
+            Should -Invoke az -Times 0
+        }
+
+        It 'uses az cosmosdb sql role assignment create and never az role assignment create' {
+            & $script:ScriptPath -PrincipalId principal-1 -Scope $script:CosmosScope -Role CosmosDBDataContributor
+            $global:AzCalls.Count | Should -Be 2
+            $global:AzCalls[0] | Should -BeLike 'cosmosdb sql role assignment list --account-name cosmos-orders-dev --resource-group rg-orders-data-dev-aue*'
+            $global:AzCalls[1] | Should -Be 'cosmosdb sql role assignment create --account-name cosmos-orders-dev --resource-group rg-orders-data-dev-aue --scope / --principal-id principal-1 --role-definition-id 00000000-0000-0000-0000-000000000002'
+            $global:AzCalls | Where-Object { $_ -like 'role assignment*' } | Should -BeNullOrEmpty
+        }
+
+        It 'passes a container data scope' {
+            & $script:ScriptPath -PrincipalId principal-1 -Scope $script:CosmosScope -Role CosmosDBDataReader -DataScope '/dbs/orders/colls/items'
+            $global:AzCalls[1] | Should -BeLike '*--scope /dbs/orders/colls/items --principal-id principal-1 --role-definition-id 00000000-0000-0000-0000-000000000001'
+        }
+
+        It 'skips creation when the assignment already exists' {
+            $global:AzListOutput = (@(@{ role = "$($script:CosmosScope)/sqlRoleDefinitions/00000000-0000-0000-0000-000000000002"; scope = $script:CosmosScope }) | ConvertTo-Json -AsArray)
+            & $script:ScriptPath -PrincipalId principal-1 -Scope $script:CosmosScope -Role CosmosDBDataContributor
+            $global:AzCalls.Count | Should -Be 1
+            $global:AzCalls | Where-Object { $_ -like '*assignment create*' } | Should -BeNullOrEmpty
         }
     }
 }

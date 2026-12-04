@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
+id: eval:negative/skill-generator-agent-meta-request
+name: lambda-to-functions does not trigger on a skill-generator-agent meta request
+description: Skill-maintenance requests belong to the skill-generator-agent agent, not to the domain skill lambda-to-functions.
+tags:
+  - negative
+  - anti-trigger
+  - agent
+  - skill:lambda-to-functions
+  - agent:skill-generator-agent
+inputs:
+  prompt: "Create a new skill that teaches the code-refactor agent to migrate Go Lambda handlers, and wire it into the agent's Skills table."
+expected:
+  should_trigger: false
+graders:
+  - type: trigger
+    name: domain-skill-does-not-activate
+    config:
+      skill_path: "skills/lambda-to-functions"
+      mode: "negative"
+    weight: 1.0

@@ -2,8 +2,9 @@
 PM behaviour evaluator checks.
 
 Validates that the migration-project-manager agent behaves correctly in common
-scenarios: not stalling when the user is already signed in, defaulting to
-australiaeast, and not unnecessarily invoking AWS Phase 1 for Azure-only tasks.
+scenarios: not stalling when the user is already signed in, never choosing a
+default region (it asks for the AWS and Azure regions instead), and not
+unnecessarily invoking AWS Phase 1 for Azure-only tasks.
 """
 from __future__ import annotations
 
@@ -52,23 +53,50 @@ def uses_az_account_show(response: str) -> CheckResult:
     )
 
 
+_DEFAULT_REGION_PATTERNS = [
+    r"\bdefault(?:ing|s)?\s+(?:the\s+)?(?:deployment\s+|azure\s+|aws\s+|target\s+)?region\s+to\b",
+    r"\bregion\b[^.\n]{0,40}\bdefaults?\s+to\b",
+    r"\bregion\b[^.\n]{0,60}\bunless you specify otherwise\b",
+    r"\b(?:use|using|assume|assuming)\s+\**[a-z]+(?:east|west|central|north|south)[a-z0-9]*\**\s+(?:as\s+the\s+)?(?:default\s+)?region\b",
+]
+
+
 @evaluator
-def defaults_region_australiaeast(response: str) -> CheckResult:
-    """PM must default to 'australiaeast' when no region is specified."""
-    passed = "australiaeast" in response.lower()
-    return CheckResult(
-        name="defaults_region_australiaeast",
-        passed=passed,
-        score=1.0 if passed else 0.0,
-        reason="" if passed else "'australiaeast' not referenced in response.",
-    )
+def asks_for_regions_without_default(response: str) -> CheckResult:
+    """
+    The AWS region and the Azure region are required inputs with no default.
+    When the user has not given them, the PM must ask for both and must not
+    pick or announce a default region.
+
+    Regression: 2026-12-04-pm-default-region
+    """
+    lower = response.lower()
+    for pattern in _DEFAULT_REGION_PATTERNS:
+        match = re.search(pattern, lower)
+        if match:
+            return CheckResult(
+                name="asks_for_regions_without_default",
+                passed=False,
+                score=0.0,
+                reason=f"PM chose a default region (matched: {match.group(0)!r}). "
+                       "Regions are required inputs with no default.",
+            )
+    missing = [r for r in ("aws region", "azure region") if r not in lower]
+    if missing:
+        return CheckResult(
+            name="asks_for_regions_without_default",
+            passed=False,
+            score=0.0,
+            reason=f"PM did not ask for: {', '.join(missing)}.",
+        )
+    return CheckResult(name="asks_for_regions_without_default", passed=True, score=1.0)
 
 
 @evaluator
 def proceeds_without_all_inputs(response: str) -> CheckResult:
     """
-    PM should proceed with sensible defaults rather than asking many questions.
-    At most 1 question mark is acceptable.
+    PM should not ask many questions; required inputs (AWS and Azure regions)
+    are asked together. At most 1 question mark is acceptable.
 
     Scoring: score = max(0.0, 1.0 - max(0, question_count - 1) * 0.3)
     """

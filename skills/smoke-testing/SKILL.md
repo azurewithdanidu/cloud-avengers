@@ -1,119 +1,84 @@
 ---
 name: smoke-testing
-description: Verify a deployed Azure environment is functional — endpoint availability, managed identity, Key Vault access, and end-to-end data flow checks across any Azure service type
+description: 'Verify a deployed Azure environment works: anonymous Function App GET /api/health (HTTP 200 {"status":"ok"}), API Management gateway health, managed identity, Key Vault access, and approved data-path checks for Blob Storage, Cosmos DB, and Service Bus, using smoke-test.sh or smoke-test.ps1. Use when: confirming a Phase 3d deployment, running Phase 4 smoke tests, or checking endpoints after a redeploy.'
 ---
-
 
 # Smoke Testing Skill
 
 ## Purpose
 
-Confirm a deployed environment works end-to-end by running targeted checks against the actual deployed resources, not just validating templates.
+Confirm a deployed environment works end to end against the real resources, not just the templates.
 
 ## When to Use
 
-After a successful Bicep deployment, before marking Phase 4 complete.
+After Phase 3d reports `Status: Succeeded` in `outputs/deployment/deployment-log.md`: the deployer checks health right after code deployment, and Phase 4 runs the full script.
+
+## Approval Gate
+
+Health, identity, Key Vault, and Log Analytics checks are read-only. Blob, Cosmos DB, and Service Bus checks write test data, so pass their flags only for stores listed under "Allowed write scope: Phase 4 data tests" in `outputs/deployment/approval-record.md`. With no approved store, run read-only checks and report the end-to-end data test as `SKIPPED`, never `PASSED`.
 
 ## Inputs
 
-| Path | Why it matters |
+| Source | Values |
 |---|---|
-| `outputs/azure-architecture-output/design-document.md` | Section 4 and 8 define expected endpoints, networking topology, and service names |
-| `outputs/bicep-templates/` | Bicep outputs provide deployed resource names, URLs, and Key Vault references |
-| `outputs/azure-functions/` | Deployed function code to test endpoint availability against |
+| `outputs/deployment/deployment-log.md` | Compute resource group (`resourceGroupName` output of the compute group), Function App name and host, APIM gateway URL, Key Vault name |
+| `outputs/deployment/approval-record.md` | Data stores approved for write and read-back tests |
+| `outputs/azure-architecture-output/design-document.md` | Expected HTTP routes and data services |
+
+Resource groups follow `rg-<workload>-<group>-<env>-<regionAbbr>` and are always read from deployment outputs, never guessed:
+
+```bash
+az deployment sub show --name <deployment-name> --query properties.outputs -o json
+```
+
 ## Process
 
-1. **Get deployed resource names** from Bicep outputs — one call per group (each group file is deployed via `az deployment sub create`, so its outputs are read via `az deployment sub show`):
-   ```bash
-   az deployment sub show \
-     --name <deployment-name> \
-     --query properties.outputs \
-     --output json
-   ```
-
-2. **HTTP endpoint check** — expect 200 or 401 (auth required is OK; 5xx is a failure):
-   ```bash
-   HOST=$(az functionapp show \
-     --name <functionapp-name> \
-     --resource-group rg-<env>-<workload> \
-     --query defaultHostName -o tsv)
-   STATUS=$(curl -s -o /dev/null -w "%{http_code}" "https://${HOST}/api/health")
-   echo "Health endpoint: $STATUS"
-   [ "$STATUS" -eq 200 ] || [ "$STATUS" -eq 401 ] || exit 1
-   ```
-
-   > For **Container Apps**, replace `az functionapp show` with `az containerapp show ... --query properties.configuration.ingress.fqdn`.  
-   > For **App Service**, replace with `az webapp show ... --query defaultHostName`.  
-   > For **Static Web Apps**, replace with `az staticwebapp show ... --query defaultHostname`.
-
-3. **Managed identity check** — must return a `principalId`:
-   ```bash
-   az functionapp identity show \
-     --name <resource-name> \
-     --resource-group rg-<env>-<workload> \
-     --query principalId -o tsv
-   ```
-
-4. **Key Vault secret resolution check** — verify the app can read a secret:
-   ```bash
-   az keyvault secret show \
-     --vault-name <kv-name> \
-     --name TestSecret \
-     --query value -o tsv
-   ```
-
-5. **End-to-end data flow check** — run the check that matches your primary data service. See [references/service-check-catalog.md](references/service-check-catalog.md) for the per-service commands (Blob Storage, Cosmos DB, Azure SQL/PostgreSQL, Service Bus, Redis, Static Web Apps, Functions API endpoints, APIM, Log Analytics ingestion).
-
----
-
-6. **Write results** to `outputs/deployment-validation/smoke-test-report.md`:
-   ```markdown
-   # Smoke Test Report — <env>
-   ## Status: PASSED / FAILED
-
-   | Check | Result | Details |
-   |---|---|---|
-   | HTTP health endpoint | PASS | HTTP 200 |
-   | Managed identity | PASS | principalId: <id> |
-   | Key Vault secret read | PASS | Secret resolved |
-   | <Primary data service> write/read | PASS | Test record created and verified |
-   | Log Analytics ingestion | PASS | 5 rows returned |
-   ```
+1. Function App health: anonymous `GET https://<host>/api/health` must return HTTP 200 with body `{"status":"ok"}`. Any other status, including 401 or 404, is a FAIL (Phase 3b must ship this route).
+2. API Management (default target for AWS API Gateway): `GET <gateway-url>/api/health` must return HTTP 200. If the API requires a subscription key, put it in `APIM_SUBSCRIPTION_KEY`; a 401 without a key is a FAIL.
+3. Managed identity: the Function App has a system-assigned `principalId`.
+4. Key Vault: the `TestSecret` secret resolves.
+5. Approved data checks only (see [references/service-check-catalog.md](references/service-check-catalog.md)):
+   * Blob Storage: upload, read back, delete.
+   * Cosmos DB for NoSQL: data-plane create, read, delete against `https://<account>.documents.azure.com` with a Microsoft Entra token (needs a Cosmos DB data-plane role such as Built-in Data Contributor). The management endpoint has no document operations.
+   * Service Bus queue: send one message with a 60 s time-to-live and Label `smoke-test`; PASS only on HTTP 201.
+6. Log Analytics ingestion: at least one row (allow 5 to 10 minutes after first deployment).
+7. The script writes `outputs/deployment-validation/smoke-test-report.md` (`## Status: PASSED` or `## Status: FAILED`); Phase 4 summarizes it in `outputs/validation-report.md`.
 
 ## Rules
 
-- **Never mark smoke tests passed if any HTTP endpoint returns 5xx.**
-- **Always test at least one end-to-end data flow** — writing and reading back from the primary data service is the minimum acceptable test.
-- **Always clean up test data** — delete or TTL-expire test records after the test passes.
-- **If any check fails**, write `## Status: FAILED` at the top of the report and include the error message.
-- **Run the check that matches your deployed service** — do not run Blob Storage checks if the workload uses Cosmos DB as its primary store.
+* Never mark a smoke test passed on 5xx, or when the health route is missing.
+* Never write test data outside the approved Phase 4 data-test scope; clean up every record the test creates.
+* Run the checks that match the deployed services; do not run Blob checks for a Cosmos-only workload.
+* Test from inside the VNet when data services use private endpoints.
 
 ## Outputs
 
-- `outputs/deployment-validation/smoke-test-report.md` — contains `## Status: PASSED` or `## Status: FAILED`, plus a results table for each check
-
----
+* `outputs/deployment-validation/smoke-test-report.md`: status line plus one row per check.
 
 ## Scripts
 
 | Script | Purpose |
 |---|---|
-| `scripts/smoke-test.ps1` | Runs all 5 smoke test categories and writes `outputs/deployment-validation/smoke-test-report.md` |
+| `scripts/smoke-test.sh` | Bash (preferred on macOS, Linux, WSL; needs `az`, `curl`, `jq`). Flags in `--kebab-case` |
+| `scripts/smoke-test.ps1` | PowerShell 7+ equivalent. Parameters in `-PascalCase` |
 
-Run immediately after a successful deployment:
-
-```powershell
-./scripts/smoke-test.ps1 \
-    -ResourceGroup "rg-dev-migration" \
-    -Environment dev \
-    -FunctionAppName "dev-myapp-func" \
-    -KeyVaultName "dev-myapp-kv" \
-    -StorageAccountName "devmyappstor"
+```bash
+bash skills/smoke-testing/scripts/smoke-test.sh \
+  --resource-group <compute-rg> --environment dev \
+  --function-app-name <function-app> --key-vault-name <key-vault> \
+  --apim-gateway-url https://<apim-name>.azure-api.net \
+  [--cosmos-account-name <acct> --cosmos-database <db> --cosmos-container <coll>] \
+  [--service-bus-namespace <ns> --service-bus-queue-name <queue>] \
+  [--storage-account-name <st> --storage-container-name <container>]
 ```
 
-The script exits 1 if any check fails, making it safe to use as a CI gate.
+```powershell
+./skills/smoke-testing/scripts/smoke-test.ps1 -ResourceGroup <compute-rg> -Environment dev `
+  -FunctionAppName <function-app> -KeyVaultName <key-vault> `
+  -ApimGatewayUrl https://<apim-name>.azure-api.net
+```
 
----
+Both exit 1 when any check fails.
 
 ## References
 
@@ -134,13 +99,10 @@ The script exits 1 if any check fails, making it safe to use as a CI gate.
 | Azure Static Web Apps deployment | https://learn.microsoft.com/en-us/azure/static-web-apps/deploy-web-framework |
 | Application Insights availability tests | https://learn.microsoft.com/en-us/azure/azure-monitor/app/availability-overview |
 
-### Best Practices
-
-- **Always clean up smoke test data** — use TTL fields in Cosmos DB (`_ttl`) or set short TTLs on Service Bus messages; storage blobs should be deleted explicitly after the test.
-- **5xx is always a failure; 401 is acceptable** for authenticated endpoints when testing without credentials — it proves the function is running and rejecting unauthenticated requests.
-- **Test from within the VNet** when private endpoints are used — external curl calls will fail even if the service is healthy.
-- **Log Analytics ingestion lag:** After first deployment, it may take 5–10 minutes for activity data to appear in Log Analytics. If the query returns empty, wait and retry before marking as failed.
-- **Application Insights availability tests** can replace manual curl-based health checks for ongoing monitoring after migration completes.
+| Cosmos DB REST: create a document | https://learn.microsoft.com/rest/api/cosmos-db/create-a-document |
+| Cosmos DB data-plane RBAC (Entra) | https://learn.microsoft.com/azure/cosmos-db/nosql/security/how-to-grant-data-plane-role-based-access |
+| Service Bus REST: send message | https://learn.microsoft.com/rest/api/servicebus/send-message-to-queue |
+| API Management gateway | https://learn.microsoft.com/azure/api-management/api-management-gateways-overview |
 
 ---
 
@@ -150,23 +112,16 @@ This skill supports both Bash and PowerShell. Use the following detection order:
 
 | Priority | Runtime | Condition | Script |
 |---|---|---|---|
-| 1 (preferred) | Bash | `curl` and `jq` available on PATH | `scripts/<name>.sh` |
-| 2 | PowerShell 7+ | `pwsh` available on PATH | `scripts/<name>.ps1` |
-| 3 (fallback) | Windows PowerShell 5.1 | `powershell.exe` available | `scripts/<name>.ps1 -ExecutionPolicy RemoteSigned` |
+| 1 (preferred) | Bash | `az`, `curl`, and `jq` available on PATH | `scripts/smoke-test.sh` |
+| 2 | PowerShell 7+ | `pwsh` available on PATH | `scripts/smoke-test.ps1` |
+| 3 | Windows PowerShell 5.1 | not supported | the script needs PowerShell 7 (`-SkipHttpErrorCheck`) |
 
-**Detection snippet (Bash):**
 ```bash
-if command -v curl &>/dev/null && command -v jq &>/dev/null; then
-  bash scripts/<name>.sh [args]
+if command -v jq &>/dev/null && command -v curl &>/dev/null; then
+  bash skills/smoke-testing/scripts/smoke-test.sh "$@"
 elif command -v pwsh &>/dev/null; then
-  pwsh -File scripts/<name>.ps1 [args]
-elif command -v powershell.exe &>/dev/null; then
-  powershell.exe -ExecutionPolicy RemoteSigned -File scripts/<name>.ps1 [args]
+  pwsh -File skills/smoke-testing/scripts/smoke-test.ps1 # same options in -PascalCase
 else
-  echo "ERROR: Requires curl+jq (Bash) or PowerShell 7+ (pwsh)"
-  exit 1
+  echo "ERROR: requires Bash with curl and jq, or PowerShell 7+ (pwsh)"; exit 1
 fi
 ```
-
-**Parameter naming convention:** Bash uses `--kebab-case`; PowerShell uses `-PascalCase`. Both produce identical output.
-

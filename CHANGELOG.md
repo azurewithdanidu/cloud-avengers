@@ -9,6 +9,41 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-04
+
+Major release: breaking changes to the inventory schema and several skill script interfaces (see Changed). Also the first tagged release containing the 1.6.0 changes listed below, which were never published as their own release.
+
+### Added
+
+- AWS service catalogue (`skills/aws-to-azure-mapping/references/service-catalogue.json`) covering all 332 CloudFormation service prefixes and 2,184 resource types, with Azure target, tier, discovery source, and owning skill; `lookup-service.{sh,ps1}`; dated resource-type snapshot `tests/fixtures/cfn-resource-types.txt`; completeness and lookup tests; weekly `catalogue-refresh.yml`.
+- Seven skills: `iac-transformation` (previously referenced but missing its `SKILL.md`), `data-migration`, `containers-to-aca-aks`, `rds-to-azure-databases`, `networking-migration`, `step-functions-to-durable-functions`, and `eventing-and-messaging` (29 skills total).
+- Phase 3d deployment inside `/run-migration` behind a recorded human approval gate (`outputs/deployment/approval-record.md`), with what-if then deploy modes and a deployment log.
+- Shipped MCP configuration (`.mcp.json`, `.vscode/mcp.json`) with canonical keys `aws-mcp`, `aws-knowledge-mcp`, `microsoft-learn`, and `azure-mcp`; `azure-mcp` starts with `--read-only`; `aws-mcp` uses SigV4 with a dedicated read-only IAM discovery role (`ReadOnlyAccess` plus a data-read deny), which Phase 1 verifies by simulating write actions. Agent tool lists include Claude Code aliases.
+- Every unrecognized or manual-tier AWS resource is recorded in `unmapped-resources.md` and routed to the new manual-migration checklist; inventory supports multiple regions, IaC source types, account scope, and coverage reconciliation.
+- Unit tests for `fetch-prices`, `score-complexity`, `scan-aws-sdk`, `resolve-avm-version`, and `lookup-service`; should-not-trigger evals for every skill; plugin-structure checks for skill frontmatter, Skills tables, phase delegation files, MCP keys, counts, and command/prompt parity.
+- `.github/prompts/plugin-critical-review.prompt.md` for evidence-based plugin audits; `.gitattributes` keeps shell scripts on LF.
+
+### Changed
+
+- API Gateway maps to Azure API Management fronting Functions; Cognito to Microsoft Entra External ID; ElastiCache to Azure Managed Redis; Aurora and RDS map by engine; SNS maps to Service Bus topics (Event Grid as a documented exception). Email and SMS go to Microsoft 365 High Volume Email or a communications provider, because Azure Communication Services Email and SMS retire on 30 September 2028.
+- Python runtime rule: target a GA Azure Functions version at least the Lambda runtime (default 3.12); removed the outdated "3.9 to 3.11, never 3.12+" guidance.
+- `/run-migration` requires both the AWS region and the Azure region with no defaults; the VS Code prompt now mirrors the command exactly.
+- Generated GitHub Actions workflows go to `outputs/github-workflows/`; each Bicep group creates its own resource group `rg-<workload>-<group>-<env>-<regionAbbr>` and exposes `resourceGroupName`.
+- `iac-transformation` performs only Phase 3a (no CI/CD or deployment); only `azure-deployer` runs Azure-mutating commands. Agents may run the shipped read-only validators instead of being barred from all CLI use.
+- Phase 3d deploys one group at a time in dependency order (built from the `main.<group>.bicep` files on disk) with a fresh per-group what-if before each `az deployment sub create --name <group>-<env>`. `run-what-if` adds `--group`/`-Group` and `--no-defer`/`-NoDefer`, and reports groups whose dependencies are not deployed yet as `DEFERRED` instead of `BLOCKED`.
+- `cost-estimator` alone owns `cost-comparison.md`; `validate-bicep` ships once, in `module-organization`, and falls back to the standalone `bicep` CLI.
+- CI: SkillSpector scans agents, commands, and prompts; eval coverage check uses full history and blocks.
+- Breaking: inventory schema adds required `aws_regions_scanned`, `iac_sources`, `coverage`, and `unmapped_resources`; `setup-oidc` assigns roles at subscription scope and drops its resource-group argument; `run-what-if` no longer requires a resource group; `fetch-prices` requires a region; `score-complexity` exits non-zero on errors.
+
+### Fixed
+
+- The orchestrator now runs Phase 3d, so Phase 4 validates a real deployment; Phase 1 to Phase 4 artifact names match between producers, consumers, and gates.
+- Discovery no longer depends on the deprecated Cloud Control API MCP server or an unrestricted `mcp_docker` gateway.
+- Smoke tests: added Cosmos DB and Service Bus checks to Bash and fixed the PowerShell checks; Cosmos DB data-plane roles use `az cosmosdb sql role assignment create`; fixed Bash counter and blob public-access checks.
+- `run-what-if` and `validate-bicep` request what-if JSON with `--no-pretty-print` and accept the CLI's top-level `changes` shape; previously every real what-if was treated as unparseable.
+- Frontend workflow generation keys off design-document Section 13 instead of a folder Phase 3b creates in parallel; Step Functions output stays inside the single Function App; the catalogue refresh workflow ignores header-only snapshot changes.
+- Removed broken README links to deleted `assets/` and `Sample-Migrations/`; corrected install commands, repository layout, secrets, and the MCP server table.
+
 ## [1.6.0] - 2026-11-13
 
 ### Added

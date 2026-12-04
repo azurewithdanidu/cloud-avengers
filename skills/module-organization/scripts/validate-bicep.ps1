@@ -6,8 +6,10 @@
 
 .DESCRIPTION
     Performs these checks in order:
-      1. az bicep restore — pull AVM module cache for every main.*.bicep (required before building)
-      2. az bicep build   — syntax validation on every main.*.bicep file
+      1. bicep restore — pull AVM module cache for every main.*.bicep (required before building)
+      2. bicep build   — syntax validation on every main.*.bicep file
+         Steps 1 and 2 use the Azure CLI (az bicep) when present, otherwise the standalone
+         Bicep CLI (bicep). Nothing is deployed.
       3. az deployment sub what-if — subscription-scope dry-run for each
          parameters/<Environment>/<group>.bicepparam file, matched to its main.<group>.bicep
          (requires Location; ResourceGroup is only used to scope the blocking-delete check)
@@ -64,20 +66,37 @@ if (-not $groupFiles) {
     exit 1
 }
 
+$haveAz = [bool](Get-Command az -ErrorAction SilentlyContinue)
+if (-not $haveAz -and -not (Get-Command bicep -ErrorAction SilentlyContinue)) {
+    Write-Host "ERROR: Neither the Azure CLI (az) nor the Bicep CLI (bicep) is on PATH." -ForegroundColor Red
+    exit 1
+}
+$bicepCli = if ($haveAz) { 'az bicep' } else { 'bicep' }
+
+function Invoke-BicepRestore {
+    param([string]$Path)
+    if ($haveAz) { az bicep restore --file $Path --force } else { bicep restore $Path --force }
+}
+
+function Invoke-BicepBuild {
+    param([string]$Path)
+    if ($haveAz) { az bicep build --file $Path --stdout } else { bicep build $Path --stdout }
+}
+
 # ── Step 2: Restore AVM modules for every group file ──────────────────────────
-Write-Step "Restoring AVM module cache for $($groupFiles.Count) group file(s)"
+Write-Step "Restoring AVM module cache for $($groupFiles.Count) group file(s) with $bicepCli"
 foreach ($gf in $groupFiles) {
-    az bicep restore --file $gf.FullName --force
-    if ($LASTEXITCODE -ne 0) { Write-Fail "az bicep restore failed for $($gf.Name)" }
-    else { Write-Pass "az bicep restore — $($gf.Name)" }
+    Invoke-BicepRestore -Path $gf.FullName
+    if ($LASTEXITCODE -ne 0) { Write-Fail "$bicepCli restore failed for $($gf.Name)" }
+    else { Write-Pass "$bicepCli restore — $($gf.Name)" }
 }
 
 # ── Step 3: Build (syntax-check) every group file ─────────────────────────────
 Write-Step "Building (syntax-checking) every main.*.bicep group file"
 foreach ($gf in $groupFiles) {
-    $result = az bicep build --file $gf.FullName 2>&1
+    $result = Invoke-BicepBuild -Path $gf.FullName 2>&1
     if ($LASTEXITCODE -ne 0) {
-        Write-Fail "$($gf.Name)`n$result"
+        Write-Fail "$($gf.Name)`n$($result | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] } | Out-String)"
     } else {
         Write-Pass $gf.Name
     }
@@ -87,6 +106,10 @@ foreach ($gf in $groupFiles) {
 if ($Environment) {
     if (-not $Location) {
         Write-Error "-Location is required when -Environment is supplied (subscription-scope what-if)."
+        exit 1
+    }
+    if (-not $haveAz) {
+        Write-Host "ERROR: -Environment (what-if) requires the Azure CLI (az) on PATH." -ForegroundColor Red
         exit 1
     }
 
@@ -123,6 +146,7 @@ if ($Environment) {
                 --location $Location `
                 --template-file $groupBicep `
                 --parameters $pf.FullName `
+                --no-pretty-print `
                 --output json `
                 @subArgs 2>&1
 
@@ -134,6 +158,11 @@ if ($Environment) {
             # Check for blocking conditions
             try {
                 $wi = $whatifJson | ConvertFrom-Json
+                # The CLI returns changes at the top level; normalise to .properties.changes.
+                if (($wi.PSObject.Properties.Name -contains 'changes') -and -not ($wi.properties -and $wi.properties.changes)) {
+                    if (-not $wi.properties) { $wi | Add-Member -NotePropertyName properties -NotePropertyValue ([pscustomobject]@{}) -Force }
+                    $wi.properties | Add-Member -NotePropertyName changes -NotePropertyValue @($wi.changes) -Force
+                }
                 if ($wi.properties.changes -isnot [System.Array]) {
                     Write-Fail "$group — what-if response must include a changes array"
                     continue

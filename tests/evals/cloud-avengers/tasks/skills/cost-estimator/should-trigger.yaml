@@ -1,14 +1,15 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
 id: eval:skill/cost-estimator/should-trigger
-name: cost-estimator triggers on explicit request
-description: Validates cost-estimator triggers when directly requested.
+name: cost-estimator triggers on an implicit request
+description: Validates cost-estimator triggers from task wording alone; the prompt does not name the skill.
 tags:
   - smoke
   - trigger
   - skill-core
   - skill:cost-estimator
+  - agent:azure-architect
 inputs:
-  prompt: "Use the cost-estimator skill to estimate Azure monthly cost after migration."
+  prompt: "Fill in cost-comparison.md with live Azure Retail Prices API rates for each SKU in the chosen region."
 expected:
   should_trigger: true
 graders:
@@ -18,4 +19,3 @@ graders:
       skill_path: "skills/cost-estimator"
       mode: "positive"
     weight: 1.0
-

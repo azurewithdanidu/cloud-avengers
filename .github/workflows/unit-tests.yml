@@ -7,8 +7,17 @@ on:
     branches: [dev]
     paths:
       - 'skills/**/scripts/**'
+      - 'skills/**/SKILL.md'
+      - 'skills/**/references/service-catalogue.json'
       - 'tests/unit/**'
+      - 'tests/fixtures/**'
       - '.github/scripts/**'
+      - '.github/prompts/**'
+      - 'agents/**'
+      - 'commands/**'
+      - '.claude-plugin/**'
+      - '.mcp.json'
+      - 'README.md'
 
 jobs:
   powershell-tests:
@@ -23,8 +32,10 @@ jobs:
           filters: |
             scripts:
               - 'skills/**/scripts/**/*.ps1'
+              - 'skills/**/references/service-catalogue.json'
               - '.github/scripts/**/*.ps1'
               - 'tests/unit/**'
+              - 'tests/fixtures/**'
 
       - name: Install Pester and PSScriptAnalyzer
         if: steps.filter.outputs.scripts == 'true'
@@ -71,11 +82,17 @@ jobs:
           filters: |
             scripts:
               - 'skills/**/scripts/**/*.sh'
+              - 'skills/**/SKILL.md'
+              - 'skills/**/references/service-catalogue.json'
               - '.github/scripts/**/*.sh'
+              - '.github/prompts/**'
               - 'tests/unit/**'
+              - 'tests/fixtures/**'
               - 'agents/**'
               - 'commands/**'
               - '.claude-plugin/**'
+              - '.mcp.json'
+              - 'README.md'
 
       - name: Install bats-core
         if: steps.filter.outputs.scripts == 'true'

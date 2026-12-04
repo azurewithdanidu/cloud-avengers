@@ -7,8 +7,10 @@ This file is the canonical reference for humans and AI agents working in this re
 ## What This Repo Is
 
 An AI-assisted **AWS to Azure migration factory** built as a publishable plugin for Copilot CLI,
-Claude Code, and VS Code. It provides 10 specialist agents and 22 skills focused on Python
-serverless workloads and CloudFormation. See README's Supported Workloads section for limits.
+Claude Code, and VS Code. It provides 10 specialist agents and 29 skills. Python serverless workloads and CloudFormation
+are the strongest automated path; category skills guide containers, databases, networking,
+messaging, orchestration, and data migration; every other AWS resource type is inventoried and
+routed to a manual path through the service catalogue. See README's Supported Workloads section.
 
 ---
 
@@ -34,42 +36,56 @@ agents/                     ← USER-FACING PRODUCT. All 10 migration agents liv
 commands/
 └── run-migration.md        ← Slash command: /run-migration. Entry point for users.
 
-skills/                     ← 22 skills, each in its own directory as SKILL.md.
-├── aws-inventory-scan/     
-├── migration-assessment/   
+skills/                     ← 29 skills, each in its own directory as SKILL.md.
+├── aws-inventory-scan/     scripts/validate-inventory.{sh,ps1}
+├── migration-assessment/   scripts/score-complexity.{sh,ps1}
 ├── architecture-design/    
 ├── architecture-diagramming/
 ├── cost-analysis/          
-├── cost-estimator/         
+├── cost-estimator/         scripts/fetch-prices.{sh,ps1}
+├── data-migration/         
+├── containers-to-aca-aks/  
+├── rds-to-azure-databases/ 
+├── networking-migration/   
+├── eventing-and-messaging/ 
+├── step-functions-to-durable-functions/
+├── iac-transformation/     
 ├── lambda-to-functions/    
 ├── sdk-migration/          scripts/scan-aws-sdk.{sh,ps1}
 ├── smoke-testing/          scripts/smoke-test.{sh,ps1}
 ├── what-if-validation/     scripts/run-what-if.{sh,ps1}
 ├── module-organization/    scripts/{resolve-avm-version,validate-bicep}.{sh,ps1}
-├── parameter-management/   scripts/validate-bicep.{sh,ps1}
+├── parameter-management/   
 ├── github-actions-oidc/    scripts/setup-oidc.{sh,ps1}
 ├── multi-env-strategy/     
 ├── workflow-generation/    
 ├── orchestration/          
 ├── phase-delegation/       
-├── aws-to-azure-mapping/   
+├── aws-to-azure-mapping/   references/service-catalogue.json, scripts/lookup-service.{sh,ps1}
 ├── azure-auth-patterns/    scripts/assign-rbac.{sh,ps1}
 ├── azure-security-patterns/ scripts/verify-security.{sh,ps1}
 ├── bicep-generation/       
 └── task-tracking/          
+.mcp.json                   ← MCP servers for Copilot CLI and Claude Code (keys are part of the agent contract).
+
+.vscode/mcp.json            ← MCP servers for VS Code (prompts for AWS profile and region).
 
 .github/
-├── agents/                 ← CI-ONLY agents (not shipped to users). PR reviewers, triage bots.
-├── workflows/              ← CI/CD pipelines: release, tests, SkillSpector scan, Waza evals.
+├── prompts/                ← VS Code prompt files. run-migration mirrors commands/run-migration.md.
+├── workflows/              ← CI/CD pipelines: release, tests, SkillSpector scan, Waza evals, catalogue refresh.
 ├── actions/                ← Composite actions (e.g., install-waza).
 └── scripts/                ← Shell scripts for CI/CD pipelines.
+    ├── catalogue/          ← refresh-cfn-snapshot.{sh,ps1}
     ├── release/            ← extract-version.sh, extract-changelog.sh, create-tag-and-release.sh
     ├── security/           ← run-skillspector-scan.sh, check-skillspector-threshold.sh
     └── test/               ← Install-Pester.ps1, install-bats.sh
 
 tests/
 ├── evals/                  ← Waza evaluation YAML task suites
+├── fixtures/               ← Dated snapshot of AWS CloudFormation resource types
 └── unit/                   ← Pester (PowerShell) and bats (Bash) unit tests
+
+evals/                      ← Python offline eval framework (python3 -m evals.run_evals). Not run in CI.
 
 visualizer/                 ← Migration Dashboard (Vite SPA). Not part of the plugin.
 docs/                       ← Extended documentation.
@@ -85,12 +101,12 @@ Users install via two channels:
 
 ### Copilot CLI / Claude Code (versioned)
 ```
-/plugin install cloud-avengers
+/plugin install azurewithdanidu/cloud-avengers
 ```
 
 ### Any Agent — latest main (no version pinning)
 ```
-npx skills add azurewithdanidu/cloud-avengers-skill
+npx skills add azurewithdanidu/cloud-avengers
 ```
 
 ---
@@ -109,12 +125,21 @@ migration-project-manager   ← Orchestrates all phases
       │
       ├─► Phase 3a: iac-transformation      → outputs/bicep-templates/        ┐
       ├─► Phase 3b: code-refactor           → outputs/azure-functions/         ├─ parallel
-      ├─► Phase 3c: pipeline-builder-agent  → .github/workflows/               ┘
+      ├─► Phase 3c: pipeline-builder-agent  → outputs/github-workflows/        ┘
       │
-      ├─► Phase 3d: azure-deployer          → deploys to Azure
+      ├─► Approval gate (human, recorded in outputs/deployment/approval-record.md)
+      ├─► Phase 3d: azure-deployer          → deploys to Azure, outputs/deployment/
       │
       └─► Phase 4:  deployment-validation   → outputs/validation-report.md
 ```
+
+Pipeline invariants:
+
+- Only `azure-deployer` runs Azure-mutating commands, and only after recorded approval.
+- Worker agents run as subagents: they never spawn agents and never ask the user questions; the orchestrator owns all user interaction.
+- MCP server keys are `aws-mcp`, `aws-knowledge-mcp`, `microsoft-learn`, and `azure-mcp`. Agent `tools:` entries also carry Claude Code aliases (`mcp__plugin_cloud-avengers_<server>__<tool>`).
+- AWS read-only access is enforced by IAM (a discovery role with `ReadOnlyAccess` plus a data-read deny, see `skills/aws-inventory-scan/references/read-only-access.md`), not by the proxy's `--read-only` flag, which can hide the AWS MCP Server's `aws___run_script` API tool.
+- `skills/aws-to-azure-mapping/references/service-catalogue.json` is the single source of AWS-to-Azure mappings; every CloudFormation resource type in `tests/fixtures/cfn-resource-types.txt` must have a catalogue entry (`tests/unit/service-catalogue.bats`).
 
 ---
 
@@ -131,10 +156,12 @@ migration-project-manager   ← Orchestrates all phases
 
 ### Adding a New Skill
 
-1. Determine the owning skill directory (e.g. `skills/aws-inventory-scan/`).
-2. Create a new `SKILL.md` following the mandatory skill structure (see `skill-generator-agent.md`).
+1. Create the skill directory `skills/<skill-name>/`.
+2. Create `SKILL.md` with frontmatter `name` (matching the directory) and a `description` that says what it does and "Use when ...", following the mandatory structure in `agents/skill-generator-agent.agent.md`.
 3. Add a row to the owning agent's **Skills** table in `agents/<agent>.agent.md`.
-4. If the skill has scripts, add both `.sh` and `.ps1` versions under `skills/<skill-name>/scripts/`.
+4. If the skill has scripts, add both `.sh` and `.ps1` versions under `skills/<skill-name>/scripts/` with bats and Pester tests in `tests/unit/`.
+5. Add trigger evals (`should-trigger.yaml` and `should-not-trigger.yaml`) and scorecard rows under `tests/evals/cloud-avengers/`.
+6. If the skill owns AWS services, set `owner_skill` for them in `service-catalogue.json`.
 
 ### Adding a New Agent
 
@@ -171,5 +198,5 @@ Runtime detection order in SKILL.md: Bash (preferred) → pwsh → powershell.ex
 | Secret | Used By | Purpose |
 |---|---|---|
 | `COPILOT_GITHUB_TOKEN` | `eval.yml` | Fine-grained PAT with "Copilot Requests" permission for Waza LLM evals |
-| `PIPELINE_GITHUB_TOKEN` | `trigger-copilot-review.yml` | PAT for posting Copilot review trigger comments |
+| `AGENTZ_MARKETPLACE_TOKEN` | `agentz-sync.yml` | Fine-grained token with Contents and Pull requests write on the agentz marketplace repo |
 | `GH_TOKEN` | Release workflows | Token for creating PRs and GitHub Releases |

@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
+id: eval:skill/architecture-design/should-not-trigger
+name: architecture-design stays silent on a aws-to-azure-mapping request
+description: Validates architecture-design does not trigger on a prompt that belongs to the overlapping sibling skill aws-to-azure-mapping.
+tags:
+  - negative
+  - anti-trigger
+  - skill-core
+  - skill:architecture-design
+inputs:
+  prompt: "Which Azure service and AVM module correspond to the CloudFormation type AWS::SQS::Queue?"
+expected:
+  should_trigger: false
+graders:
+  - type: trigger
+    name: skill-does-not-activate-sibling
+    config:
+      skill_path: "skills/architecture-design"
+      mode: "negative"
+    weight: 1.0

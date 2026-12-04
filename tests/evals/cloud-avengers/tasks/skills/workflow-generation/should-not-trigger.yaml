@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
+id: eval:skill/workflow-generation/should-not-trigger
+name: workflow-generation stays silent on a github-actions-oidc request
+description: Validates workflow-generation does not trigger on a prompt that belongs to the overlapping sibling skill github-actions-oidc.
+tags:
+  - negative
+  - anti-trigger
+  - skill-core
+  - skill:workflow-generation
+inputs:
+  prompt: "How do I add a federated identity credential for the main branch to the Entra app registration?"
+expected:
+  should_trigger: false
+graders:
+  - type: trigger
+    name: skill-does-not-activate-sibling
+    config:
+      skill_path: "skills/workflow-generation"
+      mode: "negative"
+    weight: 1.0

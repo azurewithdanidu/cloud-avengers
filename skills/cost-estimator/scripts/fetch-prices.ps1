@@ -12,7 +12,7 @@
     Azure service name to query.
 
 .PARAMETER ArmRegion
-    Azure ARM region name. Defaults to australiaeast.
+    Azure ARM region name. Required; there is no default region.
 
 .PARAMETER SkuName
     Optional SKU substring filter.
@@ -30,8 +30,7 @@ param(
     [string]$ServiceName = '',
 
     [Parameter(Position = 1)]
-    [ValidateNotNullOrEmpty()]
-    [string]$ArmRegion = 'australiaeast',
+    [string]$ArmRegion = '',
 
     [Parameter(Position = 2)]
     [string]$SkuName = '',
@@ -45,9 +44,10 @@ $apiVersion = '2023-01-01-preview'
 
 function Show-Usage {
     @"
-Usage: ./fetch-prices.ps1 <SERVICE_NAME> [ARM_REGION] [SKU_NAME]
+Usage: ./fetch-prices.ps1 <SERVICE_NAME> <ARM_REGION> [SKU_NAME]
 
 Query the Azure Retail Prices API for a service, region, and optional SKU filter.
+ARM_REGION is required (there is no default region).
 
 Examples:
   ./fetch-prices.ps1 "Azure Functions" australiaeast
@@ -105,6 +105,12 @@ if ($Help) {
 if ([string]::IsNullOrWhiteSpace($ServiceName)) {
     Show-Usage
     Write-Error 'SERVICE_NAME is required.'
+    exit 1
+}
+
+if ([string]::IsNullOrWhiteSpace($ArmRegion)) {
+    Show-Usage
+    Write-Error 'ARM_REGION is required (there is no default region).'
     exit 1
 }
 

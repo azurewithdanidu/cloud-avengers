@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
+id: eval:skill/azure-auth-patterns/should-not-trigger
+name: azure-auth-patterns stays silent on a azure-security-patterns request
+description: Validates azure-auth-patterns does not trigger on a prompt that belongs to the overlapping sibling skill azure-security-patterns.
+tags:
+  - negative
+  - anti-trigger
+  - skill-core
+  - skill:azure-auth-patterns
+inputs:
+  prompt: "Lock down the storage account with a private endpoint, disable public network access, and add NSG rules."
+expected:
+  should_trigger: false
+graders:
+  - type: trigger
+    name: skill-does-not-activate-sibling
+    config:
+      skill_path: "skills/azure-auth-patterns"
+      mode: "negative"
+    weight: 1.0

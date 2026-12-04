@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
+id: eval:skill/azure-security-patterns/should-not-trigger
+name: azure-security-patterns stays silent on a azure-auth-patterns request
+description: Validates azure-security-patterns does not trigger on a prompt that belongs to the overlapping sibling skill azure-auth-patterns.
+tags:
+  - negative
+  - anti-trigger
+  - skill-core
+  - skill:azure-security-patterns
+inputs:
+  prompt: "Which built-in RBAC role does a Function App's managed identity need to read Cosmos DB data?"
+expected:
+  should_trigger: false
+graders:
+  - type: trigger
+    name: skill-does-not-activate-sibling
+    config:
+      skill_path: "skills/azure-security-patterns"
+      mode: "negative"
+    weight: 1.0

@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
+id: eval:skill/eventing-and-messaging/should-not-trigger
+name: eventing-and-messaging stays silent on a step-functions-to-durable-functions request
+description: Validates eventing-and-messaging does not trigger on a prompt that belongs to the overlapping sibling skill step-functions-to-durable-functions.
+tags:
+  - negative
+  - anti-trigger
+  - skill-core
+  - skill:eventing-and-messaging
+inputs:
+  prompt: "Turn our order-processing state machine with retries and a callback task token into an Azure workflow."
+expected:
+  should_trigger: false
+graders:
+  - type: trigger
+    name: skill-does-not-activate-sibling
+    config:
+      skill_path: "skills/eventing-and-messaging"
+      mode: "negative"
+    weight: 1.0

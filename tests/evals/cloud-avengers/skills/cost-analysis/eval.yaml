@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/eval.schema.json
 name: cloud-avengers-cost-analysis-eval
-description: Skill-level eval suite for cost-analysis.
+description: Skill-level eval suite for cost-analysis (implicit positive trigger and sibling negative trigger).
 skill: cost-analysis
 version: "1.0"
 config:
@@ -16,4 +16,4 @@ metrics:
     description: cost-analysis trigger correctness.
 tasks:
   - "../../tasks/skills/cost-analysis/should-trigger.yaml"
-
+  - "../../tasks/skills/cost-analysis/should-not-trigger.yaml"

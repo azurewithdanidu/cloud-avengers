@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
+id: eval:skill/architecture-diagramming/should-not-trigger
+name: architecture-diagramming stays silent on a architecture-design request
+description: Validates architecture-diagramming does not trigger on a prompt that belongs to the overlapping sibling skill architecture-design.
+tags:
+  - negative
+  - anti-trigger
+  - skill-core
+  - skill:architecture-diagramming
+inputs:
+  prompt: "Pick the Azure services and SKUs for this workload and document the reliability and cost trade-offs."
+expected:
+  should_trigger: false
+graders:
+  - type: trigger
+    name: skill-does-not-activate-sibling
+    config:
+      skill_path: "skills/architecture-diagramming"
+      mode: "negative"
+    weight: 1.0

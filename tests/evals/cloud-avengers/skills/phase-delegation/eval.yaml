@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/eval.schema.json
 name: cloud-avengers-phase-delegation-eval
-description: Skill-level eval suite for phase-delegation.
+description: Skill-level eval suite for phase-delegation (implicit positive trigger and sibling negative trigger).
 skill: phase-delegation
 version: "1.0"
 config:
@@ -16,4 +16,4 @@ metrics:
     description: phase-delegation trigger correctness.
 tasks:
   - "../../tasks/skills/phase-delegation/should-trigger.yaml"
-
+  - "../../tasks/skills/phase-delegation/should-not-trigger.yaml"

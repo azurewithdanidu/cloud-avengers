@@ -30,11 +30,17 @@ feature/... ──► dev  ──► main
 ## Adding a New Skill
 
 1. Create a new directory `skills/<skill-name>/`.
-2. Create `skills/<skill-name>/SKILL.md` following the mandatory structure in `agents/skill-generator-agent.md`.
+2. Create `skills/<skill-name>/SKILL.md` following the mandatory structure in `agents/skill-generator-agent.agent.md`. Frontmatter `name` matches the directory and `description` states what the skill does and "Use when ...".
 3. Add a row to the owning agent's **Skills** table in `agents/<agent>.agent.md`.
-4. If the skill has scripts, add both `scripts/<name>.sh` and `scripts/<name>.ps1` versions inside the new skill directory.
+4. If the skill has scripts, add both `scripts/<name>.sh` and `scripts/<name>.ps1` versions inside the new skill directory, with bats and Pester tests in `tests/unit/`.
 5. Add an eval task in `tests/evals/cloud-avengers/` tagged `skill:<skill-name>`.
-6. Add/update a one-to-one `task_scorecard` entry in `tests/evals/cloud-avengers/scorecard.yaml` for each new/updated eval task.
+6. Add/update a one-to-one `task_scorecard` entry in `tests/evals/cloud-avengers/scorecard.yaml` for each new/updated eval task, including a `should-not-trigger` task.
+7. If the skill owns AWS services, set `owner_skill` for them in `skills/aws-to-azure-mapping/references/service-catalogue.json`.
+
+## Updating the AWS Service Catalogue
+
+- `skills/aws-to-azure-mapping/references/service-catalogue.json` is the single source of AWS-to-Azure mappings. Edit it instead of adding mapping tables to individual skills.
+- `tests/fixtures/cfn-resource-types.txt` is a dated snapshot of AWS CloudFormation resource types. Refresh it with `.github/scripts/catalogue/refresh-cfn-snapshot.sh` (or the scheduled `catalogue-refresh.yml`), then add catalogue entries for any new service prefixes; `tests/unit/service-catalogue.bats` fails until every type is covered.
 
 ## Adding a New Agent
 

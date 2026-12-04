@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/eval.schema.json
 name: cloud-avengers-architecture-diagramming-eval
-description: Skill-level eval suite for architecture-diagramming.
+description: Skill-level eval suite for architecture-diagramming (implicit positive trigger and sibling negative trigger).
 skill: architecture-diagramming
 version: "1.0"
 config:
@@ -16,4 +16,4 @@ metrics:
     description: architecture-diagramming trigger correctness.
 tasks:
   - "../../tasks/skills/architecture-diagramming/should-trigger.yaml"
-
+  - "../../tasks/skills/architecture-diagramming/should-not-trigger.yaml"

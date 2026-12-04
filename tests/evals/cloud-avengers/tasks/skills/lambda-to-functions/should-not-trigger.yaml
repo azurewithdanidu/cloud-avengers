@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
+id: eval:skill/lambda-to-functions/should-not-trigger
+name: lambda-to-functions stays silent on a sdk-migration request
+description: Validates lambda-to-functions does not trigger on a prompt that belongs to the overlapping sibling skill sdk-migration.
+tags:
+  - negative
+  - anti-trigger
+  - skill-core
+  - skill:lambda-to-functions
+inputs:
+  prompt: "Replace the boto3 S3 client calls in this module with azure-storage-blob using DefaultAzureCredential."
+expected:
+  should_trigger: false
+graders:
+  - type: trigger
+    name: skill-does-not-activate-sibling
+    config:
+      skill_path: "skills/lambda-to-functions"
+      mode: "negative"
+    weight: 1.0

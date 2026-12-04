@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
+id: eval:skill/aws-to-azure-mapping/should-not-trigger
+name: aws-to-azure-mapping stays silent on a architecture-design request
+description: Validates aws-to-azure-mapping does not trigger on a prompt that belongs to the overlapping sibling skill architecture-design.
+tags:
+  - negative
+  - anti-trigger
+  - skill-core
+  - skill:aws-to-azure-mapping
+inputs:
+  prompt: "Write the full Azure design document for this workload, including WAF trade-offs and the monitoring plan."
+expected:
+  should_trigger: false
+graders:
+  - type: trigger
+    name: skill-does-not-activate-sibling
+    config:
+      skill_path: "skills/aws-to-azure-mapping"
+      mode: "negative"
+    weight: 1.0

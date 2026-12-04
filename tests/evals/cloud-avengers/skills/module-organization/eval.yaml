@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/eval.schema.json
 name: cloud-avengers-module-organization-eval
-description: Skill-level eval suite for module-organization.
+description: Skill-level eval suite for module-organization (implicit positive trigger and sibling negative trigger).
 skill: module-organization
 version: "1.0"
 config:
@@ -16,4 +16,4 @@ metrics:
     description: module-organization trigger correctness.
 tasks:
   - "../../tasks/skills/module-organization/should-trigger.yaml"
-
+  - "../../tasks/skills/module-organization/should-not-trigger.yaml"

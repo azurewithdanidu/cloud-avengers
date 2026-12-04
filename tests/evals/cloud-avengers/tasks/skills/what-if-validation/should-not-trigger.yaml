@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
+id: eval:skill/what-if-validation/should-not-trigger
+name: what-if-validation stays silent on a smoke-testing request
+description: Validates what-if-validation does not trigger on a prompt that belongs to the overlapping sibling skill smoke-testing.
+tags:
+  - negative
+  - anti-trigger
+  - skill-core
+  - skill:what-if-validation
+inputs:
+  prompt: "After deployment, confirm the Function App returns HTTP 200 from its health route."
+expected:
+  should_trigger: false
+graders:
+  - type: trigger
+    name: skill-does-not-activate-sibling
+    config:
+      skill_path: "skills/what-if-validation"
+      mode: "negative"
+    weight: 1.0

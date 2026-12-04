@@ -1,14 +1,15 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
 id: eval:skill/cost-analysis/should-trigger
-name: cost-analysis triggers on explicit request
-description: Validates cost-analysis triggers when directly requested.
+name: cost-analysis triggers on an implicit request
+description: Validates cost-analysis triggers from task wording alone; the prompt does not name the skill.
 tags:
   - smoke
   - trigger
   - skill-core
   - skill:cost-analysis
+  - agent:azure-architect
 inputs:
-  prompt: "Use the cost-analysis skill to analyze AWS-to-Azure migration costs and trade-offs."
+  prompt: "Estimate the current AWS monthly spend without billing data and calculate egress, reservation break-even, and ROI for moving to Azure."
 expected:
   should_trigger: true
 graders:
@@ -18,4 +19,3 @@ graders:
       skill_path: "skills/cost-analysis"
       mode: "positive"
     weight: 1.0
-

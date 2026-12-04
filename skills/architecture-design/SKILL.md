@@ -1,99 +1,82 @@
 ---
 name: architecture-design
-description: 'Design the Azure target architecture from AWS discovery artifacts. Use when: creating outputs/azure-architecture-output/design-document.md, choosing Azure services, documenting WAF tradeoffs, or defining Bicep, function, security, networking, monitoring, and CI/CD specifications.'
+description: 'Design the Azure target architecture from AWS discovery artifacts and write the Phase 2 design artifacts. Use when: creating or repairing outputs/azure-architecture-output/design-document.md, service-mapping.md, or data-migration-plan.md, choosing Azure services and SKUs, checking regional availability, quotas, or data residency, or documenting WAF tradeoffs.'
 ---
 
 # Architecture Design Skill
 
 ## Purpose
 
-Convert AWS discovery evidence into a complete Azure target design that downstream IaC, code-refactor, pipeline, cost, and validation phases can implement without ambiguity.
+Convert AWS discovery evidence into a complete Azure target design that downstream IaC, code-refactor, pipeline, deployment, and validation phases can implement without ambiguity.
 
 ## When to Use
 
 - During Phase 2, immediately after discovery artifacts are ready
 - Before any Bicep, Azure Functions, workflow, or validation work starts
 - When a resume run needs to rebuild or repair `design-document.md`
-- When Azure service selection, SKU choice, or WAF tradeoffs need to be documented explicitly
+- When Azure service selection, SKU choice, region availability, or WAF tradeoffs need to be documented
 
 ## Inputs
 
 | Path | Role |
 |---|---|
-| `outputs/aws-migration-artifacts/aws-inventory.json` | AWS service inventory and configuration baseline |
-| `outputs/aws-migration-artifacts/architecture-diagram.mmd` | Current-state topology clues |
-| `outputs/aws-migration-artifacts/dependency-matrix.csv` | Upstream/downstream dependency evidence |
-| `outputs/aws-migration-artifacts/migration-assessment.md` | Constraints, blockers, and migration strategy notes |
+| `outputs/aws-migration-artifacts/aws-inventory.json` | AWS resource inventory and configuration baseline |
+| `outputs/aws-migration-artifacts/dependency-graph.json` | Upstream and downstream dependency evidence |
+| `outputs/aws-migration-artifacts/assessment-report.md` | Complexity matrix, risk register, constraints, `## Current-State Architecture` diagram, `## Data Migration Register`, and the `Static site:` line under `## IaC Sources and Account Scope` |
+| `outputs/aws-migration-artifacts/unmapped-resources.md` | Manual and unknown types; each goes to Section 3.2 |
+| Azure region and AWS region(s) | Required orchestrator inputs; no defaults |
 | `source-app/` | Read-only application code and documentation |
-| `skills/aws-to-azure-mapping/SKILL.md` | Service mapping guidance |
-| `skills/architecture-diagramming/SKILL.md` | Diagram contract for Section 4 |
-| `skills/bicep-generation/SKILL.md` | Module contract for Section 5 |
-| `skills/cost-analysis/SKILL.md` | Cost contract for Section 10 |
-| `skills/multi-env-strategy/SKILL.md` | CI/CD and environment contract for Section 11 |
 
 ## Outputs
 
-| Path | Result |
+| Path | Template |
 |---|---|
-| `outputs/azure-architecture-output/design-document.md` | Primary design handoff document with all 11 sections |
-| `outputs/azure-architecture-output/architecture-diagram-azure.mmd` | Azure Mermaid diagram derived from Section 4 |
-| `outputs/azure-architecture-output/cost-comparison.md` | Cost document derived from Section 10 |
-| `outputs/azure-architecture-output/service-mapping.md` | Detailed AWS-to-Azure mapping companion artifact |
+| `outputs/azure-architecture-output/design-document.md` | [references/design-document-template.md](references/design-document-template.md) (single heading contract) |
+| `outputs/azure-architecture-output/service-mapping.md` | [references/service-mapping-template.md](references/service-mapping-template.md) |
+| `outputs/azure-architecture-output/data-migration-plan.md` | [references/data-migration-plan-template.md](references/data-migration-plan-template.md) |
+| `outputs/azure-architecture-output/architecture-diagram-azure.md` | `architecture-diagramming` skill |
+| `outputs/azure-architecture-output/cost-comparison.md` | `cost-estimator` skill (owner of the cost template) |
 
 ## Process
 
 ### 1. Build the design from evidence, not memory
 
-1. Read all four Phase 1 artifacts first.
-2. Enumerate every discovered AWS service and workload interaction.
-3. For each service, choose the Azure equivalent using the mapping skill and current Azure documentation.
-4. Record the reason for each decision, including the primary WAF pillar it optimizes and any tradeoff it creates.
-5. Populate `design-document.md` before creating any downstream artifacts.
+1. Read all Phase 1 artifacts first.
+2. Map every resource type with the `aws-to-azure-mapping` skill (`lookup-service` against `service-catalogue.json`). Read the category skill named by `owner_skill` (for example `rds-to-azure-databases`, `eventing-and-messaging`, `networking-migration`, `containers-to-aca-aks`, `step-functions-to-durable-functions`).
+3. Confirm current Azure guidance with Microsoft Learn MCP (`microsoft_docs_search`, `microsoft_docs_fetch`) and `azure-mcp/get_azure_bestpractices`. Cite sources.
+4. Record the reason for each decision, its primary WAF pillar, and any tradeoff ([references/waf-decision-tables.md](references/waf-decision-tables.md), [references/service-specific-design-rules.md](references/service-specific-design-rules.md)).
 
-### 2. Required `design-document.md` sections
+### 2. Mandatory design decisions
 
-The final document must contain these exact top-level sections and enough detail that downstream phases can implement without asking follow-up questions.
+- API ingress: AWS API Gateway maps to Azure API Management fronting Azure Functions (`Consumption` dev, `StandardV2` prod). Functions HTTP only is a documented exception in Section 3.4.
+- Health endpoint: Section 6.0 specifies anonymous `GET /api/health` returning HTTP 200 `{"status":"ok"}` for every Function App.
+- Frontend: design Azure Static Web Apps in Section 13 only when the `Static site:` line in `assessment-report.md` says `yes` (S3 website, or CloudFront with an S3 origin). Otherwise Section 13 says `No frontend`.
+- Identity: map IAM with `skills/azure-auth-patterns/references/iam-to-rbac.md` into Section 7.
+- Region, quotas, residency: run [references/region-quota-residency.md](references/region-quota-residency.md) for every service and SKU and fill Section 3.3. An unavailable service or SKU is a blocker, not a silent region change.
+- Data: every store in the assessment's `## Data Migration Register` (and any stateful store in the inventory) gets a row in `data-migration-plan.md` and Section 12, or both say `No data stores to migrate`. Execution belongs to the `data-migration` skill in Phase 3d after approval.
+- Unknown or manual types: list them in Section 3.2 and route them to the manual-migration checklist; never drop them.
 
-| Section | Required content |
-|---|---|
-| `## 1. Executive Summary` | Migration scope, target Azure pattern, business outcome, success criteria, and major non-goals |
-| `## 2. Current State` | AWS workload summary, source regions, integration boundaries, dependencies, pain points, and migration drivers |
-| `## 3. Service Mapping` | One row per AWS service showing Azure equivalent, SKU, rationale, and migration notes |
-| `## 4. Target Architecture` | Narrative of the Azure topology, ingress path, trust boundaries, data flow, and reference to the Mermaid diagram |
-| `## 5. Bicep Module Spec` | One subsection per resource, each assigned to a group (`main.<group>.bicep` — no local module files), with the AVM module, parameters, resources, outputs, cross-group references, security controls, environment differences, and dependencies |
-| `## 6. Function Rewrite Spec` | One subsection per Lambda-to-Function rewrite with triggers, SDK changes, env vars, auth, retries, and test notes |
-| `## 7. Security Design` | Identity, RBAC, Key Vault, encryption, WAF, secret handling, and compliance controls |
-| `## 8. Networking Design` | VNets, subnets, private endpoints, DNS, egress path, ingress path, and boundary decisions |
-| `## 9. Monitoring Design` | Logging, metrics, tracing, dashboards, alert thresholds, and ownership |
-| `## 10. Cost Estimate` | Cost summary, assumptions, sensitivity ranges, reservation scenarios, and link to `cost-comparison.md` |
-| `## 11. CI/CD Spec` | Workflow files, triggers, OIDC, environments, approvals, promotion order, rollback steps, and secrets/variables |
+### 3. Write the artifacts in order
 
+1. `design-document.md`, with the headings in the template verbatim.
+2. `service-mapping.md`, consistent with Section 3.
+3. `data-migration-plan.md`, consistent with Section 12.
+4. `architecture-diagram-azure.md`, matching Sections 4, 7, and 8.
+5. `cost-comparison.md` via `cost-estimator`, matching Section 10.
 
-### 3. Design document template
+### 4. Edge Cases / Failure Modes
 
-Use the full template in [references/design-document-template.md](references/design-document-template.md) as the starting structure for `outputs/azure-architecture-output/design-document.md`. Fill in every section — do not leave placeholder bullets unaddressed.
-
-### 4. WAF decision tables by service type
-
-See [references/waf-decision-tables.md](references/waf-decision-tables.md) to justify service selection per Well-Architected Framework pillar. Document the chosen row or the reason for deviating.
-
-### 5. Service-specific design rules
-
-See [references/service-specific-design-rules.md](references/service-specific-design-rules.md) for default configuration rules per service (Functions, Blob Storage, Service Bus, Cosmos DB, PostgreSQL, Key Vault, Front Door).
-
-### 6. Edge Cases / Failure Modes
-
-- **Unknown traffic profile:** Provide low / expected / peak assumptions and call out the uncertainty in Section 10.
-- **Unsupported direct service mapping:** Document the bridge pattern or redesign needed instead of forcing a false one-to-one mapping.
-- **Conflicting RTO/RPO vs budget:** Prefer the documented business requirement, then surface the cost tradeoff explicitly.
-- **Multi-region pressure without evidence:** Default to single-region plus zone redundancy unless discovery or policy requires more.
-- **Security requirement blocks serverless default:** Upgrade to Premium or another service only when the requirement is concrete and documented.
+- Unknown traffic profile: provide low, expected, and peak assumptions and call out the uncertainty in Section 10.
+- No direct service mapping: document the bridge pattern or redesign instead of forcing a one-to-one mapping.
+- Conflicting RTO/RPO and budget: follow the documented business requirement and surface the cost tradeoff.
+- Multi-region pressure without evidence: default to single region plus zone redundancy.
+- Preview service is the only match: record a Section 3.4 exception and a risk.
 
 ## Rules
 
 - **Serverless-first:** prefer Azure Functions unless the source workload proves a different compute model is required.
 - **Single-region by default:** multi-region is opt-in, not assumed.
-- **Design document before build artifacts:** Bicep, workflow, and code generation depend on it.
+- **Design document before build artifacts:** Bicep, workflow, and code generation depend on it. Phase 2 specifies Bicep in Section 5 but never writes `.bicep` files.
 - **Cite the evidence source:** each major choice should trace back to a discovery artifact, a skill, or current Azure documentation.
 - **Do not invent AWS facts:** if a value is missing, state the assumption and mark it in the cost and risk sections.
 
@@ -124,7 +107,11 @@ See [references/service-specific-design-rules.md](references/service-specific-de
 | Azure for AWS professionals | https://learn.microsoft.com/en-us/azure/architecture/aws-professional/ |
 | Azure Functions hosting options | https://learn.microsoft.com/en-us/azure/azure-functions/functions-scale |
 | Azure Container Apps vs AKS decision guide | https://learn.microsoft.com/en-us/azure/container-apps/compare-options |
-| Azure regions availability | https://azure.microsoft.com/en-us/explore/global-infrastructure/products-by-region/ |
+| Azure products by region | https://azure.microsoft.com/en-us/explore/global-infrastructure/products-by-region/ |
+| Azure quotas overview | https://learn.microsoft.com/en-us/azure/quotas/quotas-overview |
+| Azure API Management v2 tiers | https://learn.microsoft.com/en-us/azure/api-management/v2-service-tiers-overview |
+| Azure Static Web Apps overview | https://learn.microsoft.com/en-us/azure/static-web-apps/overview |
+| Migrate databases from AWS | https://learn.microsoft.com/en-us/azure/migration/migrate-databases-from-aws |
 | Azure availability zones | https://learn.microsoft.com/en-us/azure/reliability/availability-zones-overview |
 | Azure Front Door documentation | https://learn.microsoft.com/en-us/azure/frontdoor/front-door-overview |
 | Azure Key Vault best practices | https://learn.microsoft.com/en-us/azure/key-vault/general/best-practices |

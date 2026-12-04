@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/eval.schema.json
 name: cloud-avengers-what-if-validation-eval
-description: Skill-level eval suite for what-if-validation.
+description: Skill-level eval suite for what-if-validation (implicit positive trigger and sibling negative trigger).
 skill: what-if-validation
 version: "1.0"
 config:
@@ -16,4 +16,4 @@ metrics:
     description: what-if-validation trigger correctness.
 tasks:
   - "../../tasks/skills/what-if-validation/should-trigger.yaml"
-
+  - "../../tasks/skills/what-if-validation/should-not-trigger.yaml"

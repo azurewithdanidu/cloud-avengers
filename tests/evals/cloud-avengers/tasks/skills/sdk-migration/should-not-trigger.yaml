@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
+id: eval:skill/sdk-migration/should-not-trigger
+name: sdk-migration stays silent on a lambda-to-functions request
+description: Validates sdk-migration does not trigger on a prompt that belongs to the overlapping sibling skill lambda-to-functions.
+tags:
+  - negative
+  - anti-trigger
+  - skill-core
+  - skill:sdk-migration
+inputs:
+  prompt: "Convert this Lambda handler with an API Gateway event into an HTTP-triggered Azure Function."
+expected:
+  should_trigger: false
+graders:
+  - type: trigger
+    name: skill-does-not-activate-sibling
+    config:
+      skill_path: "skills/sdk-migration"
+      mode: "negative"
+    weight: 1.0

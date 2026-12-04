@@ -53,34 +53,74 @@ MOCK
   export WHATIF_EXIT=0
 }
 
-@test "both Bicep validators pass valid what-if and fail closed on bad responses" {
+@test "Bicep validator passes valid what-if and fails closed on bad responses" {
   setup_validation
-  for skill in module-organization parameter-management; do
-    validator="$BATS_TEST_DIRNAME/../../skills/$skill/scripts/validate-bicep.sh"
-    for response in '{"properties":{"changes":[]}}' 'not-json' '{}' '{"properties":{"changes":[{}]}}' '{"properties":{"changes":[{"changeType":"Delete","resourceId":"/storageAccounts/test"}]}}'; do
-      export WHATIF_JSON="$response"
-      run bash "$validator" --bicep-root "$ROOT" --environment dev --location eastus
-      if [[ "$response" == '{"properties":{"changes":[]}}' ]]; then
-        [ "$status" -eq 0 ]
-      else
-        [ "$status" -ne 0 ]
-        [[ "$output" != *"All Bicep validation checks PASSED"* ]]
-      fi
-    done
-    export WHATIF_JSON='{"properties":{"changes":[]}}'
-    export WHATIF_EXIT=1
-    run bash "$validator" --bicep-root "$ROOT" --environment dev --location eastus
-    [ "$status" -ne 0 ]
-    export WHATIF_EXIT=0
+  for response in '{"properties":{"changes":[]}}' 'not-json' '{}' '{"properties":{"changes":[{}]}}' '{"properties":{"changes":[{"changeType":"Delete","resourceId":"/storageAccounts/test"}]}}'; do
+    export WHATIF_JSON="$response"
+    run bash "$SCRIPT" --bicep-root "$ROOT" --environment dev --location eastus
+    if [[ "$response" == '{"properties":{"changes":[]}}' ]]; then
+      [ "$status" -eq 0 ]
+    else
+      [ "$status" -ne 0 ]
+      [[ "$output" != *"All Bicep validation checks PASSED"* ]]
+    fi
   done
+  export WHATIF_JSON='{"properties":{"changes":[]}}'
+  export WHATIF_EXIT=1
+  run bash "$SCRIPT" --bicep-root "$ROOT" --environment dev --location eastus
+  [ "$status" -ne 0 ]
 }
 
-@test "both Bicep validators reject missing group parameters" {
+@test "Bicep validator rejects missing group parameters" {
   setup_validation
   echo "targetScope = 'subscription'" > "$ROOT/main.data.bicep"
-  for skill in module-organization parameter-management; do
-    run bash "$BATS_TEST_DIRNAME/../../skills/$skill/scripts/validate-bicep.sh" --bicep-root "$ROOT" --environment dev --location eastus
-    [ "$status" -ne 0 ]
-    [[ "$output" == *"missing or empty parameter"* ]]
-  done
+  run bash "$SCRIPT" --bicep-root "$ROOT" --environment dev --location eastus
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"missing or empty parameter"* ]]
+}
+
+@test "validate-bicep has a single shared copy owned by module-organization" {
+  [ "$(find "$BATS_TEST_DIRNAME/../../skills" -name 'validate-bicep.*' | wc -l)" -eq 2 ]
+}
+
+setup_bicep_only() {
+  ROOT="$BATS_TEST_TMPDIR/bicep"
+  ONLY="$BATS_TEST_TMPDIR/only-bin"
+  mkdir -p "$ROOT" "$ONLY"
+  echo "targetScope = 'subscription'" > "$ROOT/main.compute.bicep"
+  for tool in find basename; do ln -sf "$(command -v "$tool")" "$ONLY/$tool"; done
+  cat > "$ONLY/bicep" <<MOCK
+#!$(command -v bash)
+echo "bicep \$*" >> "$BATS_TEST_TMPDIR/bicep.log"
+[[ "\$1" == "build" ]] && exit "\${BICEP_BUILD_EXIT:-0}"
+exit 0
+MOCK
+  chmod +x "$ONLY/bicep"
+}
+
+@test "syntax-only validation falls back to the standalone Bicep CLI when az is absent" {
+  setup_bicep_only
+  PATH="$ONLY" run "$(command -v bash)" "$SCRIPT" --bicep-root "$ROOT"
+  [ "$status" -eq 0 ]
+  grep -q "bicep restore .*main.compute.bicep --force" "$BATS_TEST_TMPDIR/bicep.log"
+  grep -q "bicep build .*main.compute.bicep --stdout" "$BATS_TEST_TMPDIR/bicep.log"
+  BICEP_BUILD_EXIT=1 PATH="$ONLY" run "$(command -v bash)" "$SCRIPT" --bicep-root "$ROOT"
+  [ "$status" -ne 0 ]
+}
+
+@test "what-if without az fails closed instead of skipping" {
+  setup_bicep_only
+  PATH="$ONLY" run "$(command -v bash)" "$SCRIPT" --bicep-root "$ROOT" --environment dev --location eastus
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"requires the Azure CLI"* ]]
+}
+
+@test "Bicep validator requests --no-pretty-print and accepts the CLI's top-level changes shape" {
+  setup_validation
+  export WHATIF_JSON='{"status":"Succeeded","changes":[]}'
+  run bash "$SCRIPT" --bicep-root "$ROOT" --environment dev --location eastus
+  [ "$status" -eq 0 ]
+  export WHATIF_JSON='{"status":"Succeeded","changes":[{"changeType":"Delete","resourceId":"/storageAccounts/test"}]}'
+  run bash "$SCRIPT" --bicep-root "$ROOT" --environment dev --location eastus
+  [ "$status" -ne 0 ]
 }

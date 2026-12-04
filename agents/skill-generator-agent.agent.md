@@ -12,7 +12,7 @@ argument-hint: >
   platform or service is involved, and which worker agent should own the new skill.
   Example: "code-refactor doesn't know how to migrate Go Lambda handlers" or
   "smoke-testing needs a check for Azure Event Hubs".
-tools: ['read', 'edit', 'search', 'web', 'todo', 'agent']
+tools: ['read', 'edit', 'search', 'web', 'todo']
 ---
 
 # Skill Generator Agent
@@ -42,7 +42,8 @@ perform migrations itself.
 Read the argument or the user's request. Identify:
 
 1. **Which worker agent** is missing the capability (`aws-discovery`, `azure-architect`,
-   `code-refactor`, `iac-transformation`, `deployment-validation`, `pipeline-builder-agent`).
+   `iac-transformation`, `code-refactor`, `pipeline-builder-agent`, `azure-deployer`,
+   `deployment-validation`, or `migration-project-manager`).
 2. **What the new skill should do** — the specific task the agent currently cannot perform.
 3. **What inputs it reads** and **what outputs it writes**.
 4. **Whether a related skill already exists** that should be extended instead of a new file created.
@@ -146,8 +147,8 @@ disable-model-invocation: false
 
 ## Rules
 
-- **Do** keep instructions general and reusable
-- **Do not** hardcode workload-specific values
+- Keep instructions general and reusable
+- Do not hardcode workload-specific values
 
 ## Output
 
@@ -184,7 +185,7 @@ description: <one-line description>   # discovery surface, max 1024 chars
 
 ## Rules
 
-<Bulleted constraints using **bold** for the rule and plain text for the reason.>
+<Plain bullets: the rule, then the reason after a colon. No bold prefixes, no em dashes.>
 
 ## Output
 
@@ -237,8 +238,18 @@ Before you consider wiring complete, verify each item:
    ```bash
    grep -r "<skill keyword>" skills/ --include="SKILL.md" -l
    ```
-4. Report back with: skill file path, agent file updated, and a one-paragraph summary of
-   what the new skill enables.
+4. Add trigger evals: `tests/evals/cloud-avengers/skills/<skill-name>/eval.yaml` plus
+   `tests/evals/cloud-avengers/tasks/skills/<skill-name>/should-trigger.yaml` (a prompt that
+   does not name the skill) and `should-not-trigger.yaml` (a prompt for the closest sibling
+   skill, `should_trigger: false`), each tagged `skill:<skill-name>`, with one
+   `task_scorecard` row per task in `tests/evals/cloud-avengers/scorecard.yaml`. Run
+   `bash tests/check-eval-scorecard.sh`.
+5. If the skill has scripts, add `tests/unit/<script>.bats` and `tests/unit/<script>.Tests.ps1`.
+6. Run `bats tests/unit/plugin-structure.bats` (checks `name` equals the directory, "Use when"
+   in the description, and that every Skills table entry resolves).
+7. Report back with: skill file path, agent file updated, eval files added, and a one-paragraph
+   summary of what the new skill enables. Update the skill count in `.claude-plugin/plugin.json`
+   and README through the maintainer (you do not edit those files).
 
 ## Discovery Validation
 
@@ -268,66 +279,54 @@ Before marking a skill complete, verify every item:
 - [ ] All workload-specific values use `<placeholder>` syntax
 - [ ] Code examples use real package names (verified, not invented)
 - [ ] Code examples use `DefaultAzureCredential` (Python/Java/Node.js) or equivalent
-- [ ] **Rules** section uses `- **Rule** — reason` format
+- [ ] **Rules** section uses plain `- <rule>: <reason>` bullets (no bold prefixes, no em dashes)
 - [ ] **Output** section lists exact file paths with success criteria
 - [ ] No hardcoded region names (e.g. `australiaeast`) — use `<region>`
 - [ ] No hardcoded workload names (e.g. `migration`) — use `<workload>`
 - [ ] Agent `.agent.md` Skills table updated with the new row
+- [ ] Trigger evals and scorecard rows added (Step 5)
 
 ---
 
-## Skill Catalog — Existing Coverage
+## Skill Catalog (29 skills)
 
-Use this map to avoid duplication and to find the right file to extend:
+Use this map to avoid duplication and to find the right file to extend. It can drift: before
+relying on a row, read the skill's own `description:` in `skills/<name>/SKILL.md`, and list
+`skills/` to catch skills added after this table.
 
-### Skills commonly used by `aws-discovery`
-| Skill | Covers |
-|---|---|
-| `aws-inventory-scan` | AWS CLI/MCP resource enumeration for any account |
-| `migration-assessment` | Effort scoring, risk flags, migration wave planning |
+| Skill | Covers | Owning agents |
+|---|---|---|
+| `orchestration` | Pipeline order (1, 2, 3a/3b/3c parallel, 3d approval-gated, 4), artifact and approval gates, resume, MCP failure path | migration-project-manager |
+| `phase-delegation` | Copy-paste prompts and acceptance checks per phase | migration-project-manager |
+| `task-tracking` | `outputs/migration-task-plan.md` format and updates | all pipeline agents, skill-generator-agent |
+| `aws-inventory-scan` | Live AWS MCP inventory (`aws-mcp`, read-only) into `aws-inventory.json` and `dependency-graph.json` | aws-discovery |
+| `migration-assessment` | Complexity scoring, risk flags, data stores, unmapped resources, `assessment-report.md` | aws-discovery |
+| `aws-to-azure-mapping` | Service catalogue lookup (`lookup-service`): Azure target, AVM module, tier, data migration | azure-architect, code-refactor, iac-transformation |
+| `architecture-design` | Design document (canonical template), service mapping, data-migration plan | azure-architect |
+| `architecture-diagramming` | Mermaid Azure diagram in `architecture-diagram-azure.md` | azure-architect |
+| `cost-analysis` | AWS baseline, egress, reservation, and ROI formulas | azure-architect |
+| `cost-estimator` | `cost-comparison.md` from live Azure Retail Prices API | azure-architect |
+| `data-migration` | Data transfer plan (Phase 2) and approved execution with verification (Phase 3d) | azure-architect, azure-deployer |
+| `containers-to-aca-aks` | ECS, Fargate, EKS, ECR, App Runner to Container Apps, AKS, ACR | azure-architect, iac-transformation |
+| `rds-to-azure-databases` | Engine-aware RDS, Aurora, ElastiCache, DocumentDB mapping | azure-architect, iac-transformation |
+| `networking-migration` | VPC, SGs, NACLs, TGW, Route 53, CloudFront, ELB to Azure networking | azure-architect, iac-transformation |
+| `step-functions-to-durable-functions` | State machines to Durable Functions or Logic Apps | azure-architect, code-refactor |
+| `eventing-and-messaging` | SQS, SNS, EventBridge, Kinesis, MSK, MQ to Service Bus, Event Grid, Event Hubs | azure-architect, code-refactor, iac-transformation |
+| `iac-transformation` | CloudFormation/SAM to grouped AVM Bicep: parse, map via catalogue, group, emit, validate | iac-transformation |
+| `bicep-generation` | File-level Bicep conventions, naming (resource group rule), outputs, anti-patterns | iac-transformation (azure-architect reads it for Section 5) |
+| `module-organization` | Grouped `main.<group>.bicep` layout, AVM selection and versions, deployment order | iac-transformation |
+| `parameter-management` | `parameters/<env>/<group>.bicepparam` per environment | iac-transformation |
+| `azure-auth-patterns` | Managed identity, DefaultAzureCredential, RBAC, IAM policy translation | azure-architect, code-refactor, iac-transformation |
+| `azure-security-patterns` | Private networking, least privilege, encryption, NSG defaults, security checks | azure-architect, iac-transformation, azure-deployer, deployment-validation |
+| `lambda-to-functions` | Lambda handlers to Azure Functions (Python v2; partial Node.js), triggers, `GET /api/health` | code-refactor, pipeline-builder-agent |
+| `sdk-migration` | boto3 (full), `@aws-sdk` (partial), Java SDK v2 (reference) to Azure SDKs | code-refactor |
+| `workflow-generation` | GitHub Actions YAML for IaC, Functions, Static Web Apps into `outputs/github-workflows/` | pipeline-builder-agent |
+| `github-actions-oidc` | OIDC workload identity federation, workflow structure, rollback, quality gates | pipeline-builder-agent |
+| `multi-env-strategy` | GitHub Environments, approvals, promotion dev to staging to prod | pipeline-builder-agent |
+| `what-if-validation` | Per-group `az deployment sub what-if` gate and pre-deployment checks | azure-deployer, deployment-validation |
+| `smoke-testing` | Post-deployment smoke checks: HTTP endpoints including `/api/health`, managed identity, Key Vault, end-to-end data flow | azure-deployer, deployment-validation |
 
-### Skills commonly used by `azure-architect`
-| Skill | Covers |
-|---|---|
-| `architecture-design` | WAF-aligned service selection from AWS discovery output |
-| `architecture-diagramming` | Mermaid diagram generation for Azure topology |
-| `cost-analysis` | Rule-based cost estimation (no API) |
-| `cost-estimator` | Live Azure Retail Prices API — 50+ services, all regions |
-| `aws-to-azure-mapping` | Shared AWS service → Azure equivalent lookup |
-
-### Skills commonly used by `code-refactor`
-| Skill | Covers |
-|---|---|
-| `lambda-to-functions` | All Lambda trigger types → Azure Functions (Python); ECS/Fargate guidance |
-| `sdk-migration` | boto3 (Python), @aws-sdk (Node.js), AWS SDK v2 (Java) → Azure SDK |
-
-### Skills commonly used by `iac-transformation`
-| Skill | Covers |
-|---|---|
-| `module-organization` | CloudFormation → Bicep module structure + AVM module mapping |
-| `parameter-management` | Generic .bicepparam generation for any service combination |
-
-### Skills commonly used by `deployment-validation`
-| Skill | Covers |
-|---|---|
-| `smoke-testing` | End-to-end checks for 8 Azure service types |
-| `what-if-validation` | `az deployment sub what-if` blocking condition checks, run per grouped orchestrator file |
-
-### Skills commonly used by `pipeline-builder-agent`
-| Skill | Covers |
-|---|---|
-| `github-actions-oidc` | OIDC/Workload Identity Federation setup |
-| `multi-env-strategy` | dev/staging/prod environment promotion pattern |
-| `workflow-generation` | IaC, Functions, Static Web Apps deployment YAMLs |
-
-### Shared skills
-| Skill | Covers |
-|---|---|
-| `aws-to-azure-mapping` | Comprehensive AWS → Azure service equivalence table |
-| `azure-auth-patterns` | Managed Identity, DefaultAzureCredential, RBAC assignment patterns |
-| `azure-security-patterns` | Private endpoints, NSGs, Key Vault, network isolation |
-| `bicep-generation` | Bicep syntax, AVM modules, naming conventions |
-| `task-tracking` | `outputs/migration-task-plan.md` update format |
+The two meta agents (`skill-generator-agent`, `skill-evolution-engine`) own no domain skills.
 
 ---
 
@@ -340,7 +339,7 @@ Use these patterns to quickly identify the right action for common requests:
 | "Add support for Go / Rust / .NET Lambda handlers" | New `skills/<lang>-migration/SKILL.md` wired to `code-refactor` |
 | "Add GCP or other source cloud" | New discovery and assessment `SKILL.md` files plus wiring to the relevant discovery/orchestration agent |
 | "Add Terraform as IaC target" | New `skills/terraform-generation/SKILL.md` wired to `iac-transformation` |
-| "Add Azure Container Apps as compute target" | Extend `lambda-to-functions` with ECS→ACA guidance or add a focused compute-target skill |
+| "Add Azure Container Apps as compute target" | Extend `containers-to-aca-aks` |
 | "Add Azure SQL smoke test" | Extend `smoke-testing` with a new service catalog entry |
 | "Add new Azure service to cost estimator" | Extend `cost-estimator` Service Catalog section |
 | "Add ARM template support" | New `skills/arm-generation/SKILL.md` wired to `iac-transformation` |

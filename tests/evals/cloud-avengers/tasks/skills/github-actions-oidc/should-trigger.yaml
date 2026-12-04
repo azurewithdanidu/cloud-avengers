@@ -1,14 +1,15 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
 id: eval:skill/github-actions-oidc/should-trigger
-name: github-actions-oidc triggers on explicit request
-description: Validates github-actions-oidc triggers when directly requested.
+name: github-actions-oidc triggers on an implicit request
+description: Validates github-actions-oidc triggers from task wording alone; the prompt does not name the skill.
 tags:
   - smoke
   - trigger
   - skill-core
   - skill:github-actions-oidc
+  - agent:pipeline-builder-agent
 inputs:
-  prompt: "Use the github-actions-oidc skill to configure GitHub Actions OIDC for Azure deployment."
+  prompt: "Set up workload identity federation so GitHub Actions can log in to Azure without a client secret."
 expected:
   should_trigger: true
 graders:
@@ -18,4 +19,3 @@ graders:
       skill_path: "skills/github-actions-oidc"
       mode: "positive"
     weight: 1.0
-

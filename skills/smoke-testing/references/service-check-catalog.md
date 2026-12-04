@@ -1,6 +1,6 @@
 # Service Check Catalog
 
-Pick **one or more** of the following based on what is deployed. At minimum run the check for your primary data service.
+Pick the checks that match what is deployed. Health and APIM checks are read-only. Data checks write test data: run them only for stores listed under "Allowed write scope: Phase 4 data tests" in `outputs/deployment/approval-record.md`; otherwise mark the data test SKIPPED.
 
 ## Blob Storage
 
@@ -31,18 +31,20 @@ az storage blob delete \
 
 ## Cosmos DB (NoSQL)
 
-```bash
-# Write a test document
-az cosmosdb sql container create ... # (skip if already exists)
-COSMOS_ACCOUNT=<cosmos-account>
-DB=<database-name>
-CONTAINER=<container-name>
-az rest --method POST \
-  --url "https://management.azure.com/subscriptions/<sub>/resourceGroups/<rg>/providers/Microsoft.DocumentDB/databaseAccounts/${COSMOS_ACCOUNT}/sqlDatabases/${DB}/containers/${CONTAINER}/documents?api-version=2021-10-15" \
-  --body '{"id":"smoke-test","value":"smoke","_ttl":60}'
+Documents are data-plane only: use `https://<account>.documents.azure.com`, never `management.azure.com`. The caller needs a Cosmos DB data-plane role (for example Cosmos DB Built-in Data Contributor). `smoke-test.sh` and `smoke-test.ps1` implement this with `--cosmos-*` / `-Cosmos*`.
 
-# Alternative — use the Data Explorer or SDK; verify with:
-az cosmosdb sql database list --account-name $COSMOS_ACCOUNT --resource-group rg-<env>-<workload> -o tsv
+```bash
+ACCT=<cosmos-account>; DB=<database>; COLL=<container>
+TOKEN=$(az account get-access-token --resource https://cosmos.azure.com --query accessToken -o tsv)
+BASE="https://${ACCT}.documents.azure.com/dbs/${DB}/colls/${COLL}"
+H=(-H "Authorization: type%3Daad%26ver%3D1.0%26sig%3D${TOKEN}" -H "x-ms-version: 2018-12-31"
+   -H "x-ms-date: $(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S GMT')")
+PK=$(curl -s "${H[@]}" "$BASE" | jq -r '.partitionKey.paths[0]' | sed 's#^/##')   # single-level key
+ID="smoke-test-$(date +%s)"
+curl -s -o /dev/null -w '%{http_code}\n' -X POST "${H[@]}" -H "Content-Type: application/json" \
+  -H "x-ms-documentdb-partitionkey: [\"$ID\"]" -d "{\"id\":\"$ID\",\"$PK\":\"$ID\",\"ttl\":60}" "$BASE/docs"   # expect 201
+curl -s -o /dev/null -w '%{http_code}\n' "${H[@]}" -H "x-ms-documentdb-partitionkey: [\"$ID\"]" "$BASE/docs/$ID"   # expect 200
+curl -s -o /dev/null -w '%{http_code}\n' -X DELETE "${H[@]}" -H "x-ms-documentdb-partitionkey: [\"$ID\"]" "$BASE/docs/$ID"   # expect 204
 ```
 
 ## Azure SQL / PostgreSQL Flexible Server
@@ -58,30 +60,33 @@ sqlcmd -S <server>.database.windows.net -d <db> -G -Q "SELECT 1 AS smoke_test"
 
 ## Azure Service Bus (Queue)
 
+The caller needs Azure Service Bus Data Sender on the queue. PASS only on HTTP 201; any other status (401, 403, 404) is a FAIL.
+
 ```bash
-# Send a test message using the Service Bus REST API
-SB_NAMESPACE=<namespace>
-QUEUE=<queue-name>
+SB_NAMESPACE=<namespace>; QUEUE=<queue-name>
 TOKEN=$(az account get-access-token --resource https://servicebus.azure.net --query accessToken -o tsv)
-curl -s -X POST \
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
   "https://${SB_NAMESPACE}.servicebus.windows.net/${QUEUE}/messages" \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/atom+xml;type=entry;charset=utf-8" \
-  -d "<entry xmlns='http://www.w3.org/2005/Atom'><content type='application/xml'><SmokeTest>ok</SmokeTest></content></entry>"
-echo "Service Bus send: $?"
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -H 'BrokerProperties: {"TimeToLive":60,"Label":"smoke-test"}' -d '{"smokeTest":true}')
+[ "$CODE" = "201" ] || { echo "FAIL: Service Bus send returned $CODE"; exit 1; }
 ```
 
-## Azure Cache for Redis
+## Azure Managed Redis
+
+ElastiCache migrates to Azure Managed Redis (Azure Cache for Redis Basic, Standard, and Premium retire on September 30, 2028). Endpoint: `<name>.<region>.redis.azure.net`, TLS port `10000`. Prefer Microsoft Entra authentication; use an access key only if the design keeps access keys enabled.
 
 ```bash
-# Using redis-cli (if available in pipeline runner):
-redis-cli -h <redis-name>.redis.cache.windows.net -p 6380 \
-  --tls --pass <access-key> \
-  SET smoke-test "ok" EX 60
-redis-cli -h <redis-name>.redis.cache.windows.net -p 6380 \
-  --tls --pass <access-key> \
+HOST=<redis-name>.<region>.redis.azure.net
+redis-cli -h "$HOST" -p 10000 --tls --user <entra-object-id> \
+  --pass "$(az account get-access-token --resource https://redis.azure.com --query accessToken -o tsv)" \
+  SET smoke-test ok EX 60
+redis-cli -h "$HOST" -p 10000 --tls --user <entra-object-id> \
+  --pass "$(az account get-access-token --resource https://redis.azure.com --query accessToken -o tsv)" \
   GET smoke-test
 ```
+
+Run from inside the VNet when the cache uses a private endpoint.
 
 ## Static Web Apps
 
@@ -96,59 +101,27 @@ BODY=$(curl -s "$URL")
 echo "$BODY" | grep -qi "<html" || { echo "Root page did not return HTML"; exit 1; }
 ```
 
-## Azure Functions — Application API Endpoints
+## Azure Functions: health and application routes
 
-Run these checks for every migrated workload that exposes file-upload and file-list APIs:
+Every Function App generated in Phase 3b exposes anonymous `GET /api/health` returning HTTP 200 `{"status":"ok"}`. Anything else is a FAIL.
 
 ```bash
-FUNC_HOST=$(az functionapp show \
-  --name <functionapp-name> \
-  --resource-group <resource-group> \
+FUNC_HOST=$(az functionapp show --name <functionapp-name> --resource-group <compute-rg> \
   --query defaultHostName -o tsv)
-
-# /api/files — list endpoint (must return 200 or 401; 5xx = fail)
-FILES_STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
-  "https://${FUNC_HOST}/api/files")
-echo "/api/files: $FILES_STATUS"
-[ "$FILES_STATUS" -eq 200 ] || [ "$FILES_STATUS" -eq 401 ] || \
-  { echo "FAIL: /api/files returned $FILES_STATUS"; exit 1; }
-
-# /api/upload — upload endpoint (GET/HEAD probe; expect 200, 401, or 405)
-UPLOAD_STATUS=$(curl -s -o /dev/null -w "%{http_code}" -X HEAD \
-  "https://${FUNC_HOST}/api/upload")
-echo "/api/upload (HEAD probe): $UPLOAD_STATUS"
-[ "$UPLOAD_STATUS" -eq 200 ] || [ "$UPLOAD_STATUS" -eq 401 ] || \
-  [ "$UPLOAD_STATUS" -eq 405 ] || \
-  { echo "FAIL: /api/upload returned $UPLOAD_STATUS"; exit 1; }
-
-# Full upload smoke test — POST a small test file
-UPLOAD_POST_STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
-  -X POST "https://${FUNC_HOST}/api/upload" \
-  -F "file=@/dev/null;filename=smoke-test.txt;type=text/plain")
-echo "/api/upload (POST): $UPLOAD_POST_STATUS"
-# Accept 200, 201, 401 (auth required), or 415 (wrong content type — endpoint alive)
-[ "$UPLOAD_POST_STATUS" -eq 200 ] || [ "$UPLOAD_POST_STATUS" -eq 201 ] || \
-  [ "$UPLOAD_POST_STATUS" -eq 401 ] || [ "$UPLOAD_POST_STATUS" -eq 415 ] || \
-  { echo "FAIL: /api/upload POST returned $UPLOAD_POST_STATUS"; exit 1; }
+curl -s -w '\n%{http_code}\n' "https://${FUNC_HOST}/api/health"   # expect {"status":"ok"} and 200
 ```
 
-Add the following rows to the smoke-test report for these checks:
-
-```markdown
-| /api/files endpoint | PASS/FAIL | HTTP <status> |
-| /api/upload (probe) | PASS/FAIL | HTTP <status> |
-| /api/upload (POST)  | PASS/FAIL | HTTP <status> |
-```
+For the other routes listed in design-document section 6, call each one and fail on 5xx; 401 is acceptable for authenticated routes. Only call write routes (POST, PUT, DELETE) inside the approved Phase 4 data-test scope.
 
 ## API Management (APIM)
 
+AWS API Gateway maps to Azure API Management fronting the Function App, so check the gateway route as well as the Function App directly. Read the gateway URL from the deployment outputs; keep the subscription key out of command lines.
+
 ```bash
 APIM_GW="https://<apim-name>.azure-api.net"
-STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
-  "${APIM_GW}/<api-path>" \
-  -H "Ocp-Apim-Subscription-Key: <subscription-key>")
-echo "APIM gateway: $STATUS"
-[ "$STATUS" -eq 200 ] || [ "$STATUS" -eq 401 ] || exit 1
+CODE=$(curl -s -o /dev/null -w '%{http_code}' "${APIM_GW}/api/health" \
+  ${APIM_SUBSCRIPTION_KEY:+-H "Ocp-Apim-Subscription-Key: $APIM_SUBSCRIPTION_KEY"})
+[ "$CODE" = "200" ] || { echo "FAIL: APIM gateway returned $CODE"; exit 1; }
 ```
 
 ## Log Analytics — verify ingestion is working

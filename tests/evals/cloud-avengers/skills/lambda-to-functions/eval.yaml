@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/eval.schema.json
 name: cloud-avengers-lambda-to-functions-eval
-description: Skill-level eval suite for lambda-to-functions.
+description: Skill-level eval suite for lambda-to-functions (implicit positive trigger and sibling negative trigger).
 skill: lambda-to-functions
 version: "1.0"
 config:
@@ -16,3 +16,4 @@ metrics:
     description: lambda-to-functions trigger correctness.
 tasks:
   - "../../tasks/skills/lambda-to-functions/should-trigger.yaml"
+  - "../../tasks/skills/lambda-to-functions/should-not-trigger.yaml"

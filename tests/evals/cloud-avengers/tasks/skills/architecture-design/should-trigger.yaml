@@ -1,14 +1,15 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
 id: eval:skill/architecture-design/should-trigger
-name: architecture-design triggers on explicit request
-description: Validates architecture-design triggers when directly requested.
+name: architecture-design triggers on an implicit request
+description: Validates architecture-design triggers from task wording alone; the prompt does not name the skill.
 tags:
   - smoke
   - trigger
   - skill-core
   - skill:architecture-design
+  - agent:azure-architect
 inputs:
-  prompt: "Use the architecture-design skill to design the Azure target architecture for this AWS migration."
+  prompt: "Using the AWS inventory and assessment report, write the Azure target design document with service choices, SKUs, and Well-Architected trade-offs."
 expected:
   should_trigger: true
 graders:
@@ -18,4 +19,3 @@ graders:
       skill_path: "skills/architecture-design"
       mode: "positive"
     weight: 1.0
-

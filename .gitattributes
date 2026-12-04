@@ -1,0 +1,4 @@
+# Shell scripts and bats tests must keep LF endings so they run on Linux and macOS
+*.sh text eol=lf
+*.bats text eol=lf
+**/__MACOSX/** -text

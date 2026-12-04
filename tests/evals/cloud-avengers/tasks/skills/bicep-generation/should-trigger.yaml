@@ -1,14 +1,15 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
 id: eval:skill/bicep-generation/should-trigger
-name: bicep-generation triggers on explicit request
-description: Validates bicep-generation triggers when directly requested.
+name: bicep-generation triggers on an implicit request
+description: Validates bicep-generation triggers from task wording alone; the prompt does not name the skill.
 tags:
   - smoke
   - trigger
   - skill-core
   - skill:bicep-generation
+  - agent:iac-transformation
 inputs:
-  prompt: "Use the bicep-generation skill to generate Bicep templates for the Azure target infrastructure."
+  prompt: "Add the header block, parameter decorators, required outputs, and resource group naming to main.data.bicep following our conventions."
 expected:
   should_trigger: true
 graders:
@@ -18,4 +19,3 @@ graders:
       skill_path: "skills/bicep-generation"
       mode: "positive"
     weight: 1.0
-

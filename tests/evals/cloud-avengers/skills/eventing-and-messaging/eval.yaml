@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/eval.schema.json
+name: cloud-avengers-eventing-and-messaging-eval
+description: Skill-level eval suite for eventing-and-messaging (implicit positive trigger and sibling negative trigger).
+skill: eventing-and-messaging
+version: "1.0"
+config:
+  trials_per_task: 1
+  timeout_seconds: 60
+  parallel: false
+  executor: mock
+  model: claude-sonnet-4.6
+metrics:
+  - name: trigger_accuracy
+    weight: 1.0
+    threshold: 1.0
+    description: eventing-and-messaging trigger correctness.
+tasks:
+  - "../../tasks/skills/eventing-and-messaging/should-trigger.yaml"
+  - "../../tasks/skills/eventing-and-messaging/should-not-trigger.yaml"

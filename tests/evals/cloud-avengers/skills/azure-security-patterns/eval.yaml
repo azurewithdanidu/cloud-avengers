@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/eval.schema.json
 name: cloud-avengers-azure-security-patterns-eval
-description: Skill-level eval suite for azure-security-patterns.
+description: Skill-level eval suite for azure-security-patterns (implicit positive trigger and sibling negative trigger).
 skill: azure-security-patterns
 version: "1.0"
 config:
@@ -16,4 +16,4 @@ metrics:
     description: azure-security-patterns trigger correctness.
 tasks:
   - "../../tasks/skills/azure-security-patterns/should-trigger.yaml"
-
+  - "../../tasks/skills/azure-security-patterns/should-not-trigger.yaml"

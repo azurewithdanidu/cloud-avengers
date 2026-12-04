@@ -8,18 +8,22 @@
     outputs/deployment-validation/smoke-test-report.md
 
     Checks run:
-      1. HTTP health endpoint   — expects 200 or 401 (never 5xx)
-      2. Managed identity       — principalId must be non-empty
-      3. Key Vault secret read  — TestSecret must be resolvable
-      4. Primary data service   — write + read-back + cleanup
-         Detects which service is deployed (Blob / Cosmos / Service Bus)
-         and runs the matching check automatically.
-      5. Log Analytics ingestion — at least one AzureActivity row
+      1. Function health        - anonymous GET /api/health must return 200 {"status":"ok"}
+      1b. APIM gateway health   - GET <gateway>/<ApimHealthPath> must return 200 (when -ApimGatewayUrl)
+      2. Managed identity       - principalId must be non-empty
+      3. Key Vault secret read  - TestSecret must be resolvable
+      4. Data services, each only when its parameters are supplied:
+         Blob write/read/delete, Cosmos DB data-plane write/read/delete,
+         Service Bus send (expects HTTP 201)
+      5. Log Analytics ingestion - at least one AzureActivity row
 
-    All test data is cleaned up (TTL or explicit delete) after each check.
+    Data-writing checks run only when their parameters are passed; pass them only inside
+    the write scope of outputs/deployment/approval-record.md. Test data is deleted or
+    expires after 60 seconds.
 
 .PARAMETER ResourceGroup
-    Azure resource group that was deployed to.
+    Resource group that holds the Function App. Read it from the compute group's
+    deployment output resourceGroupName.
 
 .PARAMETER Environment
     Target environment: dev | staging | prod
@@ -34,10 +38,18 @@
     If supplied, runs Blob Storage write/read/delete smoke test.
 
 .PARAMETER CosmosAccountName
-    If supplied, runs Cosmos DB write/read smoke test (TTL 60s).
+    With -CosmosDatabase and -CosmosContainer, runs a Cosmos DB data-plane
+    write/read/delete through https://<account>.documents.azure.com (Entra token).
 
 .PARAMETER ServiceBusNamespace
-    If supplied, runs Service Bus send smoke test.
+    With -ServiceBusQueueName, sends one smoke-test message (expects HTTP 201).
+
+.PARAMETER ApimGatewayUrl
+    API Management gateway URL (for example https://apim-orders-dev.azure-api.net).
+    The subscription key, if required, is read from $env:APIM_SUBSCRIPTION_KEY.
+
+.PARAMETER ApimHealthPath
+    Path of the health operation behind APIM (default: api/health).
 
 .PARAMETER LogAnalyticsWorkspaceId
     If supplied, runs Log Analytics ingestion check.
@@ -47,9 +59,10 @@
 
 .EXAMPLE
     .\smoke-test.ps1 `
-        -ResourceGroup "rg-dev-migration" `
+        -ResourceGroup "rg-orders-compute-dev-aue" `
         -Environment dev `
-        -FunctionAppName "dev-myapp-func-australiaeast" `
+        -FunctionAppName "func-orders-dev" `
+        -ApimGatewayUrl "https://apim-orders-dev.azure-api.net" `
         -KeyVaultName "dev-myapp-kv" `
         -StorageAccountName "devmyappstor" `
         -LogAnalyticsWorkspaceId "00000000-0000-0000-0000-000000000000"
@@ -70,7 +83,9 @@ param (
     [string]$ServiceBusNamespace      = '',
     [string]$ServiceBusQueueName      = '',
     [string]$LogAnalyticsWorkspaceId  = '',
-    [string]$Subscription             = ''
+    [string]$Subscription             = '',
+    [string]$ApimGatewayUrl           = '',
+    [string]$ApimHealthPath           = 'api/health'
 )
 
 $ErrorActionPreference = 'Continue'   # keep going to collect all results
@@ -91,8 +106,24 @@ function Add-Row {
 
 Write-Host "`n==> Smoke Tests: $Environment / $FunctionAppName`n" -ForegroundColor Cyan
 
-# ── 1. HTTP Health Endpoint ──────────────────────────────────────────────────
-Write-Host "Check 1 — HTTP health endpoint"
+function Invoke-SmokeRequest {
+    param([string]$Method, [string]$Uri, [hashtable]$Headers = @{}, [string]$Body = '')
+    $requestArgs = @{
+        Method             = $Method
+        Uri                = $Uri
+        Headers            = $Headers
+        UseBasicParsing    = $true
+        SkipHttpErrorCheck = $true
+        TimeoutSec         = 30
+        # Cosmos DB Entra and Service Bus BrokerProperties headers are not RFC-shaped.
+        SkipHeaderValidation = $true
+    }
+    if ($Body) { $requestArgs.Body = $Body }
+    Invoke-WebRequest @requestArgs
+}
+
+# ── 1. Function App health endpoint (anonymous GET /api/health -> 200 {"status":"ok"}) ──
+Write-Host "Check 1 - Function App health endpoint"
 try {
     $funcHost = az functionapp show `
         --name $FunctionAppName `
@@ -100,18 +131,43 @@ try {
         @subArgs `
         --query defaultHostName -o tsv
 
-    $response = Invoke-WebRequest -Uri "https://$funcHost/api/health" -UseBasicParsing -SkipHttpErrorCheck -TimeoutSec 30
-    $code = $response.StatusCode
-
-    if ($code -in 200, 401) {
-        Add-Row "HTTP health endpoint" "PASS" "HTTP $code"
-    } elseif ($code -ge 500) {
-        Add-Row "HTTP health endpoint" "FAIL" "HTTP $code (5xx — Function App error)"
+    if (-not $funcHost) {
+        Add-Row "Function health /api/health" "FAIL" "Could not resolve Function App hostname"
     } else {
-        Add-Row "HTTP health endpoint" "PASS" "HTTP $code (non-200 but not 5xx)"
+        $response = Invoke-SmokeRequest -Method GET -Uri "https://$funcHost/api/health"
+        $code = [int]$response.StatusCode
+        $healthStatus = try { ($response.Content | ConvertFrom-Json).status } catch { $null }
+
+        if ($code -eq 200 -and $healthStatus -eq 'ok') {
+            Add-Row "Function health /api/health" "PASS" 'HTTP 200 {"status":"ok"}'
+        } elseif ($code -eq 200) {
+            Add-Row "Function health /api/health" "FAIL" 'HTTP 200 but body is not {"status":"ok"}'
+        } else {
+            Add-Row "Function health /api/health" "FAIL" "HTTP $code (expected 200 from the anonymous health route)"
+        }
     }
 } catch {
-    Add-Row "HTTP health endpoint" "FAIL" "Exception: $_"
+    Add-Row "Function health /api/health" "FAIL" "Exception: $_"
+}
+
+# ── 1b. API Management gateway (AWS API Gateway target) ──────────────────────
+if ($ApimGatewayUrl) {
+    Write-Host "Check 1b - API Management gateway"
+    $apimUrl = "$($ApimGatewayUrl.TrimEnd('/'))/$($ApimHealthPath.TrimStart('/'))"
+    try {
+        $apimHeaders = @{}
+        if ($env:APIM_SUBSCRIPTION_KEY) { $apimHeaders['Ocp-Apim-Subscription-Key'] = $env:APIM_SUBSCRIPTION_KEY }
+        $code = [int](Invoke-SmokeRequest -Method GET -Uri $apimUrl -Headers $apimHeaders).StatusCode
+        if ($code -eq 200) {
+            Add-Row "APIM gateway health" "PASS" "HTTP 200 from $apimUrl"
+        } elseif ($code -eq 401 -and -not $env:APIM_SUBSCRIPTION_KEY) {
+            Add-Row "APIM gateway health" "FAIL" "HTTP 401 from $apimUrl; set APIM_SUBSCRIPTION_KEY"
+        } else {
+            Add-Row "APIM gateway health" "FAIL" "HTTP $code from $apimUrl"
+        }
+    } catch {
+        Add-Row "APIM gateway health" "FAIL" "Exception: $_"
+    }
 }
 
 # ── 2. Managed Identity ──────────────────────────────────────────────────────
@@ -187,48 +243,92 @@ if ($StorageAccountName) {
     }
 }
 
-# ── 4b. Cosmos DB smoke test ─────────────────────────────────────────────────
-if ($CosmosAccountName -and $CosmosDatabase -and $CosmosContainer) {
-    Write-Host "Check 4 — Cosmos DB write/read (TTL 60s)"
-    $testId = "smoke-test-$(Get-Date -Format 'yyyyMMddHHmmss')"
+# ── 4b. Cosmos DB (NoSQL) data-plane write/read/delete ──────────────────────
+# Uses the data-plane REST API with a Microsoft Entra token. The caller needs a Cosmos DB
+# data-plane role (for example Cosmos DB Built-in Data Contributor) on the account.
+if ($CosmosAccountName -or $CosmosDatabase -or $CosmosContainer) {
+    Write-Host "Check 4b - Cosmos DB write/read/delete"
     try {
-        $body = @{ id = $testId; value = "smoke"; _ttl = 60 } | ConvertTo-Json
-        $sub = if ($Subscription) { $Subscription } else { (az account show --query id -o tsv) }
-
-        $result = az rest --method POST `
-            --url "https://management.azure.com/subscriptions/$sub/resourceGroups/$ResourceGroup/providers/Microsoft.DocumentDB/databaseAccounts/$CosmosAccountName/sqlDatabases/$CosmosDatabase/containers/$CosmosContainer/documents?api-version=2021-10-15" `
-            --body $body 2>&1
-
-        if ($LASTEXITCODE -eq 0) {
-            Add-Row "Cosmos DB write (TTL 60s)" "PASS" "Document '$testId' created with 60s TTL"
+        if (-not ($CosmosAccountName -and $CosmosDatabase -and $CosmosContainer)) {
+            Add-Row "Cosmos DB write/read/delete" "FAIL" "-CosmosAccountName, -CosmosDatabase and -CosmosContainer are all required"
         } else {
-            Add-Row "Cosmos DB write (TTL 60s)" "FAIL" "$result"
+            $cosmosToken = az account get-access-token --resource "https://cosmos.azure.com" @subArgs --query accessToken -o tsv
+            if (-not $cosmosToken) {
+                Add-Row "Cosmos DB write/read/delete" "FAIL" "Could not get an Entra token for https://cosmos.azure.com"
+            } else {
+                $cosmosBase = "https://$CosmosAccountName.documents.azure.com/dbs/$CosmosDatabase/colls/$CosmosContainer"
+                $cosmosHeaders = @{
+                    'Authorization' = "type%3Daad%26ver%3D1.0%26sig%3D$cosmosToken"
+                    'x-ms-version'  = '2018-12-31'
+                    'x-ms-date'     = [DateTime]::UtcNow.ToString('r')
+                }
+                $meta = Invoke-SmokeRequest -Method GET -Uri $cosmosBase -Headers $cosmosHeaders
+                $pkPaths = if ([int]$meta.StatusCode -eq 200) { @(($meta.Content | ConvertFrom-Json).partitionKey.paths) } else { @() }
+                if (-not $pkPaths) {
+                    Add-Row "Cosmos DB write/read/delete" "FAIL" "Container metadata read returned HTTP $([int]$meta.StatusCode)"
+                } else {
+                    $testId = "smoke-test-$(Get-Date -Format 'yyyyMMddHHmmss')"
+                    $doc = [ordered]@{ id = $testId; smokeTest = $true; ttl = 60 }
+                    foreach ($path in $pkPaths) {
+                        $segments = $path.TrimStart('/').Split('/')
+                        $node = $doc
+                        for ($i = 0; $i -lt $segments.Count - 1; $i++) {
+                            if (-not $node.Contains($segments[$i])) { $node[$segments[$i]] = [ordered]@{} }
+                            $node = $node[$segments[$i]]
+                        }
+                        $node[$segments[-1]] = $testId
+                    }
+                    $docHeaders = $cosmosHeaders.Clone()
+                    $docHeaders['x-ms-documentdb-partitionkey'] = ConvertTo-Json -InputObject @($pkPaths | ForEach-Object { $testId }) -Compress
+                    $createHeaders = $docHeaders.Clone()
+                    $createHeaders['Content-Type'] = 'application/json'
+
+                    $create = [int](Invoke-SmokeRequest -Method POST -Uri "$cosmosBase/docs" -Headers $createHeaders -Body ($doc | ConvertTo-Json -Depth 10 -Compress)).StatusCode
+                    if ($create -ne 201) {
+                        Add-Row "Cosmos DB write/read/delete" "FAIL" "Create document returned HTTP $create (expected 201)"
+                    } else {
+                        $read   = [int](Invoke-SmokeRequest -Method GET -Uri "$cosmosBase/docs/$testId" -Headers $docHeaders).StatusCode
+                        $delete = [int](Invoke-SmokeRequest -Method DELETE -Uri "$cosmosBase/docs/$testId" -Headers $docHeaders).StatusCode
+                        if ($read -eq 200 -and $delete -eq 204) {
+                            Add-Row "Cosmos DB write/read/delete" "PASS" "Document $testId created (201), read (200), deleted (204)"
+                        } else {
+                            Add-Row "Cosmos DB write/read/delete" "FAIL" "Read HTTP $read (expected 200), delete HTTP $delete (expected 204)"
+                        }
+                    }
+                }
+            }
         }
     } catch {
-        Add-Row "Cosmos DB write (TTL 60s)" "FAIL" "Exception: $_"
+        Add-Row "Cosmos DB write/read/delete" "FAIL" "Exception: $_"
     }
 }
 
-# ── 4c. Service Bus smoke test ───────────────────────────────────────────────
-if ($ServiceBusNamespace -and $ServiceBusQueueName) {
-    Write-Host "Check 4 — Service Bus send"
+# ── 4c. Service Bus queue send ───────────────────────────────────────────────
+# Sends one message with a 60 s time-to-live and Label "smoke-test". The caller needs
+# Azure Service Bus Data Sender on the queue. Consumers should ignore Label "smoke-test".
+if ($ServiceBusNamespace -or $ServiceBusQueueName) {
+    Write-Host "Check 4c - Service Bus send"
     try {
-        $token = az account get-access-token `
-            --resource "https://servicebus.azure.net" `
-            --query accessToken -o tsv
-
-        $msgBody = "<entry xmlns='http://www.w3.org/2005/Atom'><content type='application/xml'><SmokeTest>ok</SmokeTest></content></entry>"
-        $response = Invoke-RestMethod `
-            -Method POST `
-            -Uri "https://$ServiceBusNamespace.servicebus.windows.net/$ServiceBusQueueName/messages" `
-            -Headers @{ Authorization = "Bearer $token"; 'Content-Type' = 'application/atom+xml;type=entry;charset=utf-8' } `
-            -Body $msgBody `
-            -SkipHttpErrorCheck
-
-        if ($?) {
-            Add-Row "Service Bus message send" "PASS" "Test message sent to $ServiceBusQueueName"
+        if (-not ($ServiceBusNamespace -and $ServiceBusQueueName)) {
+            Add-Row "Service Bus message send" "FAIL" "-ServiceBusNamespace and -ServiceBusQueueName are both required"
         } else {
-            Add-Row "Service Bus message send" "FAIL" "Send failed"
+            $sbToken = az account get-access-token --resource "https://servicebus.azure.net" @subArgs --query accessToken -o tsv
+            if (-not $sbToken) {
+                Add-Row "Service Bus message send" "FAIL" "Could not get an Entra token for https://servicebus.azure.net"
+            } else {
+                $sbUrl = "https://$ServiceBusNamespace.servicebus.windows.net/$ServiceBusQueueName/messages"
+                $sbHeaders = @{
+                    'Authorization'    = "Bearer $sbToken"
+                    'Content-Type'     = 'application/json'
+                    'BrokerProperties' = '{"TimeToLive":60,"Label":"smoke-test"}'
+                }
+                $code = [int](Invoke-SmokeRequest -Method POST -Uri $sbUrl -Headers $sbHeaders -Body '{"smokeTest":true}').StatusCode
+                if ($code -eq 201) {
+                    Add-Row "Service Bus message send" "PASS" "HTTP 201, message sent to $ServiceBusQueueName"
+                } else {
+                    Add-Row "Service Bus message send" "FAIL" "HTTP $code from $sbUrl (expected 201)"
+                }
+            }
         }
     } catch {
         Add-Row "Service Bus message send" "FAIL" "Exception: $_"

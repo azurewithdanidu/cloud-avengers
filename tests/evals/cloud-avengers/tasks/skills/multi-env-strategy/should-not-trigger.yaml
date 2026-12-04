@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
+id: eval:skill/multi-env-strategy/should-not-trigger
+name: multi-env-strategy stays silent on a github-actions-oidc request
+description: Validates multi-env-strategy does not trigger on a prompt that belongs to the overlapping sibling skill github-actions-oidc.
+tags:
+  - negative
+  - anti-trigger
+  - skill-core
+  - skill:multi-env-strategy
+inputs:
+  prompt: "Create the federated credential so the workflow can authenticate to Azure with OIDC."
+expected:
+  should_trigger: false
+graders:
+  - type: trigger
+    name: skill-does-not-activate-sibling
+    config:
+      skill_path: "skills/multi-env-strategy"
+      mode: "negative"
+    weight: 1.0

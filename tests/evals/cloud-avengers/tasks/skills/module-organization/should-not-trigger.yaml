@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
+id: eval:skill/module-organization/should-not-trigger
+name: module-organization stays silent on a parameter-management request
+description: Validates module-organization does not trigger on a prompt that belongs to the overlapping sibling skill parameter-management.
+tags:
+  - negative
+  - anti-trigger
+  - skill-core
+  - skill:module-organization
+inputs:
+  prompt: "Create the dev and prod .bicepparam files for each group with environment-specific SKUs."
+expected:
+  should_trigger: false
+graders:
+  - type: trigger
+    name: skill-does-not-activate-sibling
+    config:
+      skill_path: "skills/module-organization"
+      mode: "negative"
+    weight: 1.0

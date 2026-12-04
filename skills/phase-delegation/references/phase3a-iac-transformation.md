@@ -6,36 +6,35 @@
 You are executing Phase 3a — IaC Transformation for the AWS-to-Azure migration factory.
 
 Inputs:
-- outputs/azure-architecture-output/design-document.md
-- Read Section 5 (Bicep Module Spec) in full before writing any files.
+- Azure Region (target, required): <AZURE_REGION>
+- outputs/azure-architecture-output/design-document.md (read Section 5, Bicep Module Spec, in full before writing any files)
+- outputs/azure-architecture-output/service-mapping.md
+- outputs/aws-migration-artifacts/aws-inventory.json
 - Shared task plan: outputs/migration-task-plan.md
 
-Required outputs:
+Required outputs (write only under outputs/bicep-templates/):
 - outputs/bicep-templates/main.<group>.bicep for every group in Section 5
-  (main.networking.bicep, main.security.bicep, main.data.bicep, main.monitoring.bicep,
-  main.messaging.bicep, main.compute.bicep, or a justified alternative group set)
-- outputs/bicep-templates/parameters/dev/<group>.bicepparam for every deployed group
-- outputs/bicep-templates/parameters/staging/<group>.bicepparam for every deployed group
-- outputs/bicep-templates/parameters/prod/<group>.bicepparam for every deployed group
+- outputs/bicep-templates/parameters/<env>/<group>.bicepparam for dev, staging, and prod, for every group
+- outputs/bicep-templates/bicepconfig.json
+- outputs/bicep-templates/README.md (conversion report: AVM module paths per resource, manual-tier and unmapped items, open questions)
 
 Requirements:
-1. Implement every resource described in Section 5, assigned to its group.
-2. No local module files — call AVM modules (`br/public:avm/...`) directly inside each
-   main.<group>.bicep. Every group file is subscription-scoped and ensures the resource group.
-3. Use `existing` resource lookups (matching naming formula) for cross-group references —
-   never module outputs across separate deployments.
-4. Use secure defaults, managed identity, and current API versions.
-5. Update only your Phase 3a row and Phase 3a task list in outputs/migration-task-plan.md.
-6. If Section 5 is incomplete or ambiguous, stop and mark a blocker instead of guessing.
-7. Run skills/module-organization/scripts/validate-bicep.sh or its .ps1 counterpart with the generated Bicep root and require exit code 0. Before deployment, repeat with the confirmed environment, location, and subscription for what-if; missing parameters, CLI failures, malformed results, or blocking deletes fail the gate.
+1. Implement every resource described in Section 5 in its assigned group.
+2. No local module files. Call AVM modules (br/public:avm/...) directly in each main.<group>.bicep. Every group file is subscription-scoped, creates its own resource group named rg-<workload>-<group>-<env>-<regionAbbr> (skills/bicep-generation/references/naming-conventions.md), and outputs resourceGroupName; the compute group also outputs functionAppName. There is no resourceGroupName parameter.
+3. Use `existing` lookups for cross-group references, never module outputs across separate deployments.
+4. Use <AZURE_REGION> as the location parameter value in every .bicepparam; never hard-code a region in a template.
+5. Run skills/module-organization/scripts/validate-bicep.sh (or .ps1) without --environment (build and lint only) and require exit code 0 for every group. Do not run what-if or any Azure command; what-if and deployment belong to Phase 3d.
+6. Never ask the user questions; you run in parallel with Phases 3b and 3c. Record open questions in outputs/bicep-templates/README.md and in the task plan. If Section 5 is incomplete or ambiguous for a resource, record it as a blocker in the task plan, mark the phase failed, and stop instead of guessing.
+7. MCP failure path: if a required MCP server (microsoft-learn, aws-knowledge-mcp, azure-mcp) is missing, unauthenticated, or throttled after retries, stop, set your Phase 3a row to BLOCKED, and record the server key and failing call under ## Blockers.
+8. Update only your Phase 3a row and Phase 3a task list in outputs/migration-task-plan.md.
 ```
 
 **Artifact acceptance checks**
 
 | Path | Minimum assertion |
 |---|---|
-| `outputs/bicep-templates/main.*.bicep` | At least one grouped orchestrator file exists, each declaring `targetScope = 'subscription'` and containing only AVM module calls (`br/public:avm/...`) — no local `modules/*.bicep` files |
-| `outputs/bicep-templates/parameters/dev/` | Contains at least one non-empty `.bicepparam` file per deployed group |
-| `outputs/bicep-templates/parameters/staging/` | Contains at least one non-empty `.bicepparam` file per deployed group |
-| `outputs/bicep-templates/parameters/prod/` | Contains at least one non-empty `.bicepparam` file per deployed group |
-| each `parameters/<env>/<group>.bicepparam` | References its matching `../../main.<group>.bicep` |
+| `outputs/bicep-templates/main.*.bicep` | At least one group file; each declares `targetScope = 'subscription'`, uses only `br/public:avm/...` modules (no local `modules/*.bicep`), creates its resource group, has no `resourceGroupName` param, and declares `output resourceGroupName` (compute also `output functionAppName`) |
+| `outputs/bicep-templates/parameters/{dev,staging,prod}/<group>.bicepparam` | One non-empty file per group per environment, each referencing `../../main.<group>.bicep` |
+| `outputs/bicep-templates/bicepconfig.json` | Exists, valid JSON |
+| `outputs/bicep-templates/README.md` | Conversion report: AVM module per resource, every manual-tier or unmapped item from `aws-inventory.json`/`service-mapping.md` listed as an open item, and any open questions |
+| every group | `skills/module-organization/scripts/validate-bicep.sh` or `.ps1` (build and lint only, no `--environment`) exits 0; the orchestrator re-runs it |

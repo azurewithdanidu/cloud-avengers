@@ -1,92 +1,59 @@
 ---
 name: cost-analysis
-description: 'Produce a defendable AWS-versus-Azure cost model. Use when: generating outputs/azure-architecture-output/cost-comparison.md, estimating unknown AWS costs, calculating egress or reservation scenarios, or computing break-even and ROI for the migration.'
+description: 'Provide the AWS baseline estimation, egress, reservation, break-even, and ROI formulas and assumptions behind the AWS-versus-Azure cost model. Use when: estimating current AWS spend without billing data, modelling egress or reservation scenarios, or computing break-even and ROI. Does not own or write cost-comparison.md; the cost-estimator skill writes it using these formulas.'
 ---
 
 # Cost Analysis Skill
 
 ## Purpose
 
-Create a transparent, evidence-based cost comparison that shows current AWS spend, projected Azure spend, migration one-time cost, break-even timing, reservation scenarios, and the assumptions behind every number.
+Supply the methods and assumptions for the AWS side of the cost model and for the derived business metrics (egress, reservations, break-even, ROI). The `cost-estimator` skill owns `outputs/azure-architecture-output/cost-comparison.md` and its template and calls on this skill for every non-Azure-unit-price number.
 
 ## When to Use
 
-- After the architecture design defines the target Azure services
-- When writing `outputs/azure-architecture-output/cost-comparison.md`
-- When current AWS billing data is incomplete and must be estimated from technical evidence
-- When stakeholders need pay-as-you-go versus reservation scenarios
+- When AWS billing data is missing or incomplete and the baseline must be estimated from `aws-inventory.json`
+- When egress, inter-region, or one-time data migration transfer cost must be modelled
+- When reservation or savings plan scenarios need a formula and a cited savings rate
+- When break-even months or 3-year ROI must be computed for `cost-comparison.md` Sections 5 to 8
 
 ## Inputs
 
 | Path | Why it matters |
 |---|---|
 | `outputs/aws-migration-artifacts/aws-inventory.json` | Source workload inventory for AWS baseline estimation |
-| `outputs/aws-migration-artifacts/migration-assessment.md` | Traffic, scale, and risk assumptions |
-| `outputs/azure-architecture-output/design-document.md` | Section 10 target-cost assumptions and Section 3 mapping |
+| `outputs/aws-migration-artifacts/assessment-report.md` | Traffic, scale, and risk assumptions |
+| `outputs/azure-architecture-output/design-document.md` | Section 3 mapping and Section 10 cost assumptions |
+| `outputs/azure-architecture-output/data-migration-plan.md` | Data volumes for one-time transfer cost |
 | `source-app/doc/` | Existing billing exports, architecture notes, or runbooks |
 
 ## Outputs
 
-| Path | Result |
-|---|---|
-| `outputs/azure-architecture-output/cost-comparison.md` | Complete cost comparison artifact |
+None of its own. Results go into the sections of `cost-comparison.md` defined by [the cost-estimator template](../cost-estimator/references/cost-comparison-template.md): Section 3 (AWS baseline), Section 5 (reservations), Section 6 (egress), and Section 8 (break-even and ROI).
 
 ## Process
 
-### 1. Build the AWS baseline
+1. Look for actual cost exports or documented monthly spend in `source-app/doc/`. If present, use them as the AWS baseline and mark rows `Actual`.
+2. For missing services, apply the estimation formulas in [references/cost-formulas.md](references/cost-formulas.md) and mark rows `Estimated` with the formula and inputs.
+3. Model egress explicitly, including the one-time AWS egress for data migration (S3, DynamoDB export, database copy).
+4. Compute reservation scenarios only for eligible services with a stable baseline; take savings rates from Retail Prices API `Reservation` rows (via `cost-estimator`), not from memory.
+5. Compute break-even and 3-year ROI per scenario. If monthly savings are zero or negative, state that there is no break-even.
+6. Hand the numbers to `cost-estimator`, which writes `cost-comparison.md`.
 
-1. Look for actual cost exports or documented monthly spend in `source-app/doc/`.
-2. If real cost data exists, use it as the primary baseline.
-3. If real cost data is incomplete, estimate missing services from `aws-inventory.json` and the source architecture.
-4. Record every missing-data assumption in the cost report.
+## Edge Cases / Failure Modes
 
-
-### 2. Estimate unknown AWS costs
-
-See [references/cost-formulas.md](references/cost-formulas.md) for the fallback estimation formulas by AWS service (EC2, Lambda, S3, RDS, DynamoDB, NAT Gateway, CloudWatch) when actual billing data is unavailable.
-
-### 3. Azure monthly costing workflow
-
-1. Map each AWS service to the Azure target service from `design-document.md` Section 3.
-2. Use current Azure pricing sources for the chosen service tier.
-3. Show at least one pay-as-you-go scenario.
-4. Show reservation scenarios when the service is eligible and the workload has a stable baseline.
-5. Include egress and ancillary costs such as monitoring, DNS, and Front Door where applicable.
-
-
-### 4-6. Egress, reservation, and break-even formulas
-
-See [references/cost-formulas.md](references/cost-formulas.md) for the data egress cost formulas, Azure Reservations savings calculations, and the break-even formula — each with a worked example.
-
-### 7. Complete `cost-comparison.md` template
-
-Use the full template in [references/cost-comparison-template.md](references/cost-comparison-template.md) for `outputs/azure-architecture-output/cost-comparison.md`.
-
-### 8. Edge Cases / Failure Modes
-
-- **Shared AWS account costs:** allocate only the migration workload share and document the allocation method.
-- **Bursty traffic:** show at least expected and peak scenarios for Functions or event-driven costs.
-- **Missing network volume data:** estimate from request volume and average payload size, then document the formula.
-- **Unsupported reservation for a service:** leave it in PAYG and explain why.
-- **Azure architecture still changing:** do not finalize a cost recommendation until the target service list is stable enough to compare.
+- Shared AWS account costs: allocate only the migration workload share and document the allocation method.
+- Bursty traffic: show at least expected and peak scenarios for Functions or event-driven costs.
+- Missing network volume data: estimate from request volume and average payload size, then document the formula.
+- Unsupported reservation for a service: leave it in PAYG and explain why.
+- Azure architecture still changing: do not finalize numbers until the target service list in Section 3 is stable.
 
 ## Rules
 
-- **Never use placeholders such as `$X` or `TBD` in the final cost report.**
-- **Always include egress and transfer costs.**
-- **Always state whether a number is actual, estimated, or modeled.**
-- **Always compute break-even explicitly when migration cost is known.**
-- **Always show reservation scenarios when eligible baseline spend exists.**
-
-## Best Practices
-
-- Keep the pricing date visible so readers know when to refresh the analysis.
-- Separate one-time migration cost from monthly run cost; mixing them obscures break-even.
-- Use a sensitivity range when traffic or storage growth is uncertain.
-- Keep the cost report aligned with Section 10 of the design document and the service mapping table.
-- Treat unknown AWS costs as an estimation problem, not a reason to omit a line item.
-
----
+- Never use placeholders such as `$X` or `TBD` in the final cost report.
+- Always include egress and transfer costs.
+- Always state whether a number is actual, estimated, or modeled.
+- Always compute break-even explicitly when migration cost is known.
+- Azure unit prices come only from `cost-estimator` (Retail Prices API); this skill never invents an Azure price.
 
 ## References
 

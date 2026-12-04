@@ -1,6 +1,6 @@
 # Resource Documentation Template
 
-Use this block for each resource in `migration-assessment.md`:
+Use this block for each resource in `assessment-report.md` that needs more detail than its matrix row:
 
 ```markdown
 ## [Service Type] — [Resource Name]

@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/eval.schema.json
 name: cloud-avengers-architecture-design-eval
-description: Skill-level eval suite for architecture-design.
+description: Skill-level eval suite for architecture-design (implicit positive trigger and sibling negative trigger).
 skill: architecture-design
 version: "1.0"
 config:
@@ -16,4 +16,4 @@ metrics:
     description: architecture-design trigger correctness.
 tasks:
   - "../../tasks/skills/architecture-design/should-trigger.yaml"
-
+  - "../../tasks/skills/architecture-design/should-not-trigger.yaml"

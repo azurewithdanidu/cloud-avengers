@@ -1,127 +1,79 @@
-# Validation Report Template
+## Status: PASSED | FAILED
 
-Write `outputs/validation-report.md` using this structure:
-
-```markdown
 # Azure Migration Validation Report
 
+<!-- Template: copy to `outputs/validation-report.md`. The first line of the file must be exactly `## Status: PASSED` or `## Status: FAILED` (pick one). Any failed critical check means FAILED. Skipped checks are never counted as passed. Remove this comment. -->
+
 **Date:** YYYY-MM-DD
-**Migration:** AWS → Azure
-**Validated By:** deployment-validation agent
-**Status:** PASS | FAIL | PARTIAL
+**Environment:** dev | staging | prod
+**Azure subscription / region:** <subscription-id> / <azure-region>
+**Deployment log:** outputs/deployment/deployment-log.md (Status: Succeeded)
+**Validated by:** deployment-validation agent
 
----
+## Summary
 
-## Executive Summary
-
-| Category | Status | Notes |
-|---|---|---|
-| Pre-Deployment Validation | ✅ PASS / ❌ FAIL | |
-| Post-Deployment Validation | ✅ PASS / ❌ FAIL | |
-| Security Validation | ✅ PASS / ❌ FAIL | |
-| Performance Validation | ✅ PASS / ❌ FAIL | |
-| Cost Validation | ✅ PASS / ❌ FAIL | |
-| **Overall** | **✅ PASS / ❌ FAIL** | |
-
----
-
-## Pre-Deployment Validation
-
-### Template Validation
-- [ ] `az bicep build` — PASS / FAIL
-- [ ] `az deployment sub validate` — PASS / FAIL
-- [ ] `az deployment sub what-if` — PASS / BLOCKED
-
-### What-If Change Table
-| Environment | Change Type | Resource | Verdict |
+| Category | Critical | Result | Notes |
 |---|---|---|---|
-| dev | Create | rg-dev-storage | OK |
-| prod | Delete | rg-prod-keyvault | ❌ BLOCKED |
+| Pre-deploy drift (what-if) | yes | PASS / FAIL | |
+| Resources | yes | PASS / FAIL | |
+| Smoke tests | yes | PASS / FAIL | |
+| Security | yes | PASS / FAIL | |
+| Monitoring | yes | PASS / FAIL | |
+| Performance | no | INFO | |
+| Cost | no | INFO | |
 
-### Policy Compliance
-- [ ] Required tags present — PASS / FAIL
-- [ ] No public IPs on private services — PASS / FAIL
+## Pre-deploy Drift
 
-### Quota Checks
-- [ ] Storage account quota sufficient — PASS / FAIL
-- [ ] Function App quota sufficient — PASS / FAIL
+| Group | Create | Modify | Delete | Verdict |
+|---|---|---|---|---|
+| compute | 0 | 0 | 0 | PASS |
 
----
+## Resources
 
-## Post-Deployment Validation
+| Resource group (from deployment log) | Resource | Type | provisioningState |
+|---|---|---|---|
+| rg-<workload>-compute-<env>-<regionAbbr> | func-<workload>-<env> | Microsoft.Web/sites | Succeeded |
 
-### Resource Status
-| Resource | Type | Status |
+## Smoke Tests
+
+| Check | Result | Details |
 |---|---|---|
-| functionApp | Microsoft.Web/sites | ✅ Succeeded |
-| storageAccount | Microsoft.Storage/storageAccounts | ✅ Succeeded |
-| keyVault | Microsoft.KeyVault/vaults | ✅ Succeeded |
+| Function GET /api/health | PASS / FAIL | HTTP 200 {"status":"ok"} |
+| APIM gateway /api/health | PASS / FAIL / N/A | HTTP 200 |
+| Static Web App root | PASS / FAIL / N/A | HTTP 200 |
+| Managed identity | PASS / FAIL | principalId present |
+| Key Vault secret read | PASS / FAIL | |
+| End-to-end data test (<store>) | PASS / FAIL / SKIPPED | SKIPPED when not in the approved Phase 4 data-test scope |
 
-### Connectivity
-| Test | Result | Notes |
-|---|---|---|
-| Function App health endpoint | ✅ HTTP 200 | |
-| SWA index.html | ✅ HTTP 200 | |
-| Database connectivity | ✅ Reachable | |
+## Security
 
-### Smoke Tests
-| Test | Result | Actual vs Expected |
-|---|---|---|
-| Upload file | ✅ PASS | HTTP 200, file in Blob |
-| List files | ✅ PASS | File appears in list |
-| View file | ✅ PASS | Correct content returned |
-| Delete file | ✅ PASS | File removed |
-| Error handling | ✅ PASS | 404 for missing resource |
+| Resource group | FAIL rows | WARN rows | Notes |
+|---|---|---|---|
+| rg-<workload>-data-<env>-<regionAbbr> | 0 | 1 | |
 
----
-
-## Security Validation
+## Monitoring
 
 | Check | Result | Notes |
 |---|---|---|
-| No credentials in app settings | ✅ PASS | |
-| Managed Identity enabled | ✅ PASS | |
-| RBAC least privilege | ✅ PASS | |
-| TLS 1.2+ enforced | ✅ PASS | |
-| Key Vault soft delete | ✅ PASS | |
-| Private endpoints configured | ✅ PASS | |
+| Application Insights receives requests | PASS / FAIL | |
+| Log Analytics ingestion | PASS / FAIL | |
 
----
+## Performance (informational)
 
-## Performance Validation
+| Endpoint | p50 (ms) | p95 (ms) | AWS baseline | Notes |
+|---|---|---|---|---|
+| /api/health | | | No baseline, informational | |
 
-| Metric | AWS Baseline | Azure Result | Within Threshold |
+## Cost (informational)
+
+| Service | Deployed SKU | SKU in cost-comparison.md | Match |
 |---|---|---|---|
-| P50 response time | XXX ms | XXX ms | ✅ / ❌ |
-| P95 response time | XXX ms | XXX ms | ✅ / ❌ |
-| Error rate | X.X% | X.X% | ✅ / ❌ |
-| Throughput (RPS) | XXX | XXX | ✅ / ❌ |
+| Azure Functions | Flex Consumption | Flex Consumption | yes |
 
----
+Actual spend is checked after go-live, not in Phase 4.
 
-## Cost Validation
+## Issues and Remediation
 
-| Service | Projected (Monthly) | Actual (First Week × 4.3) | Within Budget |
-|---|---|---|---|
-| Azure Functions | $XXX | $XXX | ✅ / ❌ |
-| Storage | $XXX | $XXX | ✅ / ❌ |
-| Database | $XXX | $XXX | ✅ / ❌ |
-| **Total** | **$XXX** | **$XXX** | **✅ / ❌** |
-
----
-
-## Issues Found
-
-### Critical (Must Fix Before Go-Live)
-1. [Issue description, impacted resource, remediation steps]
-
-### High (Fix Within 1 Week)
-1. [Issue description, impacted resource, remediation steps]
-
----
-
-## Sign-Off
-- [ ] Infrastructure team: approved
-- [ ] Security team: approved
-- [ ] Application team: tested and approved
-```
+| Severity | Issue | Resource | Remediation | Owner (phase/agent) |
+|---|---|---|---|---|
+| Critical | | | | |

@@ -1,14 +1,15 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
 id: eval:skill/parameter-management/should-trigger
-name: parameter-management triggers on explicit request
-description: Validates parameter-management triggers when directly requested.
+name: parameter-management triggers on an implicit request
+description: Validates parameter-management triggers from task wording alone; the prompt does not name the skill.
 tags:
   - smoke
   - trigger
   - skill-core
   - skill:parameter-management
+  - agent:iac-transformation
 inputs:
-  prompt: "Use the parameter-management skill to define and validate Bicep parameters across environments."
+  prompt: "Generate parameters/<env>/<group>.bicepparam files for dev, staging, and prod with the right SKUs per environment."
 expected:
   should_trigger: true
 graders:
@@ -18,4 +19,3 @@ graders:
       skill_path: "skills/parameter-management"
       mode: "positive"
     weight: 1.0
-

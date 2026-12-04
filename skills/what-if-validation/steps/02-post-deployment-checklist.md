@@ -2,10 +2,11 @@
 
 Requires: [Step 1 — Pre-Deployment Checklist](01-pre-deployment-checklist.md) passed and the deployment completed.
 
+Resource groups are not guessed: read each group's `resourceGroupName` from `outputs/deployment/deployment-log.md` and repeat the checks per resource group (`$RESOURCE_GROUP` below).
+
 ## 1. Resource Deployment Status
 
 ```bash
-# Verify all expected resources are in Succeeded state
 az resource list --resource-group $RESOURCE_GROUP \
   --query "[?provisioningState!='Succeeded'].[name,type,provisioningState]" \
   --output table
@@ -13,42 +14,17 @@ az resource list --resource-group $RESOURCE_GROUP \
 ```
 
 - [ ] All resources: `provisioningState == Succeeded`
-- [ ] No resources in Failed, Creating, or Deleting state
-- [ ] Resource count matches expected count from design document
+- [ ] Every resource the design document requires exists
 
 ## 2. Connectivity Verification
 
-```bash
-# Function App reachable (200 or 401 acceptable; 5xx = fail)
-curl -sf -o /dev/null -w "%{http_code}" "https://<functionapp>.azurewebsites.net/api/health"
+Run `skills/smoke-testing/scripts/smoke-test.sh` (or `.ps1`); it covers these checks:
 
-# Application API endpoints — /api/files and /api/upload must respond (not 5xx)
-FUNC_HOST="<functionapp>.azurewebsites.net"
-
-FILES_STATUS=$(curl -s -o /dev/null -w "%{http_code}" "https://${FUNC_HOST}/api/files")
-echo "/api/files: $FILES_STATUS"
-[ "$FILES_STATUS" -ne 500 ] && [ "$FILES_STATUS" -ne 502 ] && [ "$FILES_STATUS" -ne 503 ] \
-  || { echo "FAIL: /api/files returned 5xx"; exit 1; }
-
-UPLOAD_STATUS=$(curl -s -o /dev/null -w "%{http_code}" -X HEAD "https://${FUNC_HOST}/api/upload")
-echo "/api/upload (HEAD): $UPLOAD_STATUS"
-[ "$UPLOAD_STATUS" -ne 500 ] && [ "$UPLOAD_STATUS" -ne 502 ] && [ "$UPLOAD_STATUS" -ne 503 ] \
-  || { echo "FAIL: /api/upload returned 5xx"; exit 1; }
-
-# Static Web App reachable
-curl -sf -o /dev/null -w "%{http_code}" "https://<swa>.azurestaticapps.net/index.html"
-
-# Database host resolvable (from within VNet)
-nslookup <postgres>.postgres.database.azure.com
-```
-
-- [ ] All Function App HTTP endpoints return 200 or 401 (not 5xx)
-- [ ] `/api/files` responds without 5xx error
-- [ ] `/api/upload` responds without 5xx error (HEAD probe)
-- [ ] Static Web App serves index.html (HTTP 200)
-- [ ] Database host resolves and is reachable on the correct port
-- [ ] Blob Storage containers accessible via Function App Managed Identity
-- [ ] Key Vault secrets accessible from Function App
+- [ ] Function App anonymous `GET /api/health` returns HTTP 200 `{"status":"ok"}` (404 means the Phase 3b health route is missing: FAIL)
+- [ ] API Management gateway `<gateway-url>/api/health` returns HTTP 200 when the design uses APIM
+- [ ] Every other HTTP route listed in design-document section 6 responds without 5xx (401 is acceptable for authenticated routes)
+- [ ] Static Web App root returns HTTP 200, only when a frontend was deployed
+- [ ] Private data hosts resolve to private IPs from inside the VNet
 
 ## 3. Managed Identity Verification
 

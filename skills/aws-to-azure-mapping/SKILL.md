@@ -1,175 +1,134 @@
 ---
 name: aws-to-azure-mapping
-description: Authoritative AWS-to-Azure service equivalents for all service categories — compute, storage, database, messaging, networking, security, monitoring
+description: 'Look up the Azure target, AVM module, migration tier, and data-migration needs for any AWS CloudFormation resource type from the machine-readable service catalogue. Use when: choosing an Azure equivalent for an AWS service, populating design-document.md Section 3 or service-mapping.md, routing unknown or manual resource types, or translating IAM permissions to Azure RBAC.'
 ---
-
 
 # AWS-to-Azure Mapping Skill
 
 ## Purpose
 
-Provide the authoritative mapping from every AWS service encountered in this migration to its Azure equivalent, including configuration differences and migration notes.
+Give every AWS resource in the inventory one consistent Azure target. The source of truth is the machine-readable catalogue, not prose tables, so discovery, design, IaC, cost, and validation read the same facts.
+
+## Source of Truth
+
+| File | Role |
+|---|---|
+| `references/service-catalogue.json` | One entry per AWS service prefix (`AWS::<Service>`) with `azure_target`, `tier` (`full`, `partial`, `manual`), `migration_pattern`, `data_migration`, `owner_skill`, `avm_modules`, and per-resource-type overrides |
+| `scripts/lookup-service.sh <AWS::Service::Type>` | Bash lookup (needs `jq`). Prints one merged JSON object. Exit 0 found, 3 service prefix not in catalogue, 2 usage error |
+| `scripts/lookup-service.ps1 -ResourceType <type>` | Same lookup on PowerShell 7+ |
+
+The summary table below is for humans only. When it and the catalogue disagree, the catalogue wins; report the drift instead of editing around it.
 
 ## When to Use
 
 - Before selecting any Azure service as a replacement for an AWS service
-- When populating `service-mapping.md` or `design-document.md` Section 3
-- When specifying code or IaC changes that reference service-specific APIs or SDKs
+- When populating `design-document.md` Section 3 or `service-mapping.md`
+- When a resource type is unknown, `manual`, or listed in `unmapped-resources.md`
+- When translating IAM roles and policies into Azure RBAC (Section 7)
 
 ## Inputs
 
 | Path | Why it matters |
 |---|---|
-| `outputs/aws-migration-artifacts/aws-inventory.json` | Authoritative list of AWS services that need an Azure equivalent |
-| `outputs/azure-architecture-output/design-document.md` | Section 3 service mapping to populate or verify |
+| `outputs/aws-migration-artifacts/aws-inventory.json` | Resource types to map |
+| `outputs/aws-migration-artifacts/unmapped-resources.md` | Types Phase 1 could not catalogue |
+| `references/service-catalogue.json` | Canonical mapping data |
+
 ## Process
 
-1. Identify each AWS service from `outputs/aws-migration-artifacts/aws-inventory.json`.
-2. Look up the Azure equivalent in the mapping tables below.
-3. Note the configuration differences and migration considerations for each.
-4. For any AWS service not in the tables, use `azure-mcp/documentation` to find the equivalent and cite the source in the design document under "Open Questions / Gaps".
-5. Apply the service selection priority rule: **serverless-first** — prefer Azure Functions over Container Apps over AKS unless the workload requires containers or persistent state.
+1. For each resource type in `aws-inventory.json`, run `lookup-service` (Bash first, then `pwsh`). These scripts are read-only and allowed in every phase.
+2. Exit 0: use `azure_target`, `avm_module`, `tier`, and `data_migration` from the output. If `owner_skill` names a category skill (for example `rds-to-azure-databases`, `eventing-and-messaging`, `networking-migration`, `containers-to-aca-aks`, `step-functions-to-durable-functions`), read that skill before finalizing the design.
+3. Exit 3, or `tier: manual`: never drop the resource. List it in `design-document.md` `### 3.2 Open Questions / Gaps`, route it to `skills/migration-assessment/references/manual-migration-checklist.md`, and look up a candidate target with Microsoft Learn MCP (`microsoft_docs_search`, then `microsoft_docs_fetch`). Cite the Learn URL.
+4. Any `data_migration` value other than `none` adds a row to `data-migration-plan.md` (see `architecture-design` and the `data-migration` skill).
+5. Map IAM as described in IAM to RBAC below.
+6. If the catalogue or lookup scripts are missing, stop and record a Phase 2 blocker naming the missing file; do not fall back to memory.
 
-## Mapping Tables
+## Summary Table (human reference)
 
-### Compute
-
-| AWS Service | Azure Equivalent | Key Differences |
+| AWS | Default Azure target | Decision notes |
 |---|---|---|
-| Lambda | Azure Functions | Consumption/Premium/Dedicated plans; Python handler signature differs (`func.HttpRequest` not `event`/`context`) |
-| ECS / Fargate | Azure Container Apps | KEDA-based scaling; Dapr integration; no task definition concept |
-| EKS | Azure Kubernetes Service (AKS) | Azure AD RBAC; Azure CNI networking; managed node pools |
-| EC2 | Azure Virtual Machines | Availability Zones; Spot VMs (up to 90% savings); proximity placement groups |
-| Elastic Beanstalk | Azure App Service | Deployment slots; auto-scale rules |
-| Batch | Azure Batch | Pool and job concepts align; node agent differs |
+| Lambda | Azure Functions (Flex Consumption) | Python v2 model; GA Python version at least the Lambda runtime |
+| API Gateway (REST and HTTP APIs) | Azure API Management fronting Azure Functions | `Consumption` in dev, `StandardV2` in prod; AVM `avm/res/api-management/service`. Functions HTTP only is a documented exception in Section 3.4 |
+| API Gateway WebSocket API | Azure Web PubSub with Functions | Partial; design per message pattern |
+| S3 | Azure Blob Storage | Static website buckets also produce an Azure Static Web Apps frontend (Section 13) |
+| DynamoDB | Azure Cosmos DB for NoSQL | Choose partition key deliberately; Streams map to change feed |
+| RDS / Aurora PostgreSQL | Azure Database for PostgreSQL Flexible Server | Engine-matched. Azure HorizonDB is preview; production only by documented exception |
+| RDS / Aurora MySQL | Azure Database for MySQL Flexible Server | Engine-matched |
+| Aurora Serverless v2 | Same-engine Flexible Server (burstable or autoscaling storage) | Azure SQL Database serverless only when already re-platforming to SQL Server |
+| RDS SQL Server | Azure SQL Database | Azure SQL Managed Instance only when the inventory shows instance-scoped features (SQL Agent jobs, cross-database queries, CLR, linked servers) |
+| ElastiCache (Redis OSS, Valkey, Memcached) | Azure Managed Redis | Azure Cache for Redis (Basic, Standard, Premium) retires 2028-09-30; do not target it. Memcached clients must switch to a Redis client |
+| MemoryDB | No direct equivalent | Persistent database as system of record plus Azure Managed Redis as cache |
+| SQS | Azure Service Bus queues | FIFO uses sessions |
+| SNS | Azure Service Bus topics | Default for durable application-to-application fan-out (SNS to SQS or Lambda). Event Grid only for discrete event notifications, recorded in Section 3.4. Email, SMS, and mobile push subscriptions take the manual path: Notification Hubs for push; Microsoft 365 High Volume Email or a specialized communications provider for email and SMS (Azure Communication Services Email and SMS retire on 30 September 2028) |
+| EventBridge | Azure Event Grid | Compare filtering, retry, and dead-lettering |
+| Kinesis Data Streams | Azure Event Hubs | Kafka-compatible endpoint available |
+| Step Functions | Durable Functions | Logic Apps for low-code flows |
+| Cognito user pools | Microsoft Entra External ID (external tenant) | Azure AD B2C is no longer sold to new customers (since 2025-05-01); keep B2C only for existing B2C tenants |
+| Cognito identity pools | No direct equivalent | Managed identity or workload identity federation per client type |
+| IAM roles and policies | Managed identity plus Azure RBAC | See IAM to RBAC below |
+| Secrets Manager / KMS | Azure Key Vault (secrets, keys) | RBAC authorization mode, purge protection |
+| CloudFront | Azure Front Door | Static site plus CloudFront maps to Static Web Apps (with Front Door only if required) |
+| VPC / Security Groups | Virtual Network / NSGs | See networking-migration |
+| CloudWatch / X-Ray | Azure Monitor, Log Analytics, Application Insights | KQL replaces Logs Insights |
+| CloudFormation / SAM | Bicep with Azure Verified Modules | Subscription-scope group templates |
 
-### Storage
+## IAM to RBAC
 
-| AWS Service | Azure Equivalent | Key Differences |
-|---|---|---|
-| S3 | Azure Blob Storage | SAS tokens vs presigned URLs; Hot/Cool/Archive tiers; lifecycle policies |
-| EFS | Azure Files | SMB 3.x / NFS 4.1; Premium (SSD) and Standard (HDD) tiers |
-| FSx for Windows | Azure Files (Premium SMB) | Full SMB protocol; Active Directory integration |
-| ECR | Azure Container Registry (ACR) | Basic/Standard/Premium SKUs; geo-replication in Premium |
-| Glacier | Azure Blob Archive tier | Retrieval latency: Standard (hours), Expedited (minutes) |
+The single source for IAM semantics, the action-to-role map, and a worked example is [`../azure-auth-patterns/references/iam-to-rbac.md`](../azure-auth-patterns/references/iam-to-rbac.md). Phase 2 additions:
 
-### Database
-
-| AWS Service | Azure Equivalent | Key Differences |
-|---|---|---|
-| RDS PostgreSQL | Azure Database for PostgreSQL Flexible Server | Burstable (B-series) / GP / Memory Optimized SKUs; Entra auth supported |
-| RDS MySQL | Azure Database for MySQL Flexible Server | Same SKU pattern; HA with zone-redundant standby |
-| DynamoDB | Azure Cosmos DB (NoSQL API) | Request Unit (RU) provisioning; partition key required; also MongoDB/Cassandra/Table API |
-| ElastiCache Redis | Azure Cache for Redis | Basic/Standard/Premium tiers; clustering in Premium |
-| Aurora | Azure SQL Database Hyperscale | Auto-scaling storage; read replicas |
-| RDS SQL Server | Azure SQL Managed Instance | Full SQL Server compatibility; VNet-injected |
-
-### Messaging
-
-| AWS Service | Azure Equivalent | Key Differences |
-|---|---|---|
-| SQS | Azure Service Bus Queue | Sessions for FIFO; dead-letter queue; message lock duration (max 5 min) |
-| SNS | Azure Event Grid | Push model; topic/subscription; event schema filtering |
-| EventBridge | Azure Event Grid (Custom Topics) | Event routing rules; domain routing for multi-tenant |
-| Kinesis Data Streams | Azure Event Hubs | Consumer groups; Kafka protocol compatibility in Standard+ |
-| Kinesis Firehose | Azure Event Hubs + Stream Analytics | Delivery to Blob, ADLS, SQL |
-| SQS FIFO | Azure Service Bus Queue (Sessions enabled) | Sessions guarantee ordering per session key |
-
-### Networking
-
-| AWS Service | Azure Equivalent | Key Differences |
-|---|---|---|
-| VPC | Azure Virtual Network (VNet) | Address space; subnet delegation; no implicit default VPC |
-| Security Groups | Network Security Groups (NSGs) | Stateful; ASG equivalent = Application Security Groups |
-| VPC Peering | VNet Peering | Non-transitive; Global VNet Peering across regions |
-| Transit Gateway | Azure Virtual WAN | Hub-spoke topology; SD-WAN integration |
-| ALB | Azure Application Gateway | WAF v2 integration; URL-based routing; multi-site hosting |
-| NLB | Azure Load Balancer (Standard) | Standard SKU required for Availability Zone support |
-| CloudFront | Azure Front Door | Premium for WAF; Standard for CDN; anycast PoPs |
-| Route 53 (DNS) | Azure DNS | Private DNS Zones for VNet resolution |
-| Route 53 (Routing) | Azure Traffic Manager | Weighted/Priority/Performance routing policies |
-| Direct Connect | Azure ExpressRoute | Partner circuits; FastPath for high-throughput |
-| VPN Gateway | Azure VPN Gateway | Route-based; active-active for HA |
-
-### Security & Identity
-
-| AWS Service | Azure Equivalent | Key Differences |
-|---|---|---|
-| IAM Roles | Azure Managed Identity + RBAC | System-assigned (per resource) or User-assigned (shared); built-in roles |
-| IAM Policies | Azure RBAC Role Definitions | JSON conditions; scope = management group/subscription/RG/resource |
-| Secrets Manager | Azure Key Vault (Secrets) | Soft delete enabled by default; purge protection recommended |
-| KMS | Azure Key Vault (Keys) | HSM-backed keys in Premium SKU |
-| ACM | App Service Managed Certs / Key Vault Certs | Free managed certs for App Service; Key Vault for custom |
-| WAF | Azure Web Application Firewall | Integrated with App Gateway or Front Door |
-| Cognito | Azure Active Directory B2C | User flows (built-in) and custom policies (Identity Experience Framework) |
-| Shield | Azure DDoS Protection | Basic (free, always-on); Standard (per-VNet, charged) |
-| GuardDuty | Microsoft Defender for Cloud | Security posture + threat protection |
-| Macie | Microsoft Purview | Data governance and sensitive data discovery |
-
-### Monitoring & Operations
-
-| AWS Service | Azure Equivalent | Key Differences |
-|---|---|---|
-| CloudWatch Logs | Azure Monitor Logs (Log Analytics) | KQL query language (not CloudWatch Insights) |
-| CloudWatch Metrics | Azure Monitor Metrics | Custom metrics via App Insights SDK |
-| X-Ray | Azure Application Insights | Distributed tracing; dependency maps; sampling |
-| CloudTrail | Azure Monitor Activity Log | 90-day retention by default; archive to Storage |
-| Systems Manager | Azure Automation | Runbooks (PowerShell/Python); DSC; patch management |
-| Systems Manager Parameter Store | Azure App Configuration | Hierarchical keys; feature flags |
-| CloudFormation | Azure Bicep / ARM | Bicep is preferred (transpiles to ARM) |
-| CDK | Azure Developer CLI (azd) | Scaffold + provision + deploy |
+- Record one row per assignment in `design-document.md` Section 7 (IAM role or policy, Azure principal, Azure role, scope, deny or condition handling).
+- Prefer a user-assigned identity when the identity must exist before the app (for example, RBAC assigned in an earlier group template).
+- Cross-account operator access maps to Azure Lighthouse; out-of-scope accounts go to the manual-migration checklist.
+- Unmappable statements (permission boundaries, unsupported conditions) go to `### 3.2 Open Questions / Gaps`.
 
 ## Rules
 
-- **Never pick AKS** for a workload that fits Azure Container Apps (stateless, HTTP-driven, KEDA-scalable).
-- **Never use Azure API Management** as the primary ingress router — prohibited by this project's design constraints.
-- **Always default to single-region** unless `migration-assessment.md` explicitly flags multi-region requirements.
-- **Serverless-first:** Functions → Container Apps → AKS. Document the reason if deviating from this order.
+- Never pick AKS for a workload that fits Azure Container Apps (stateless, HTTP-driven, KEDA-scalable).
+- API ingress defaults to Azure API Management fronting Functions. Functions HTTP only requires a documented exception.
+- Always default to single region unless `assessment-report.md` flags a multi-region requirement.
+- Serverless-first: Functions, then Container Apps, then AKS. Document any deviation.
+- Never target retired or end-of-sale services for new designs (Azure Cache for Redis Basic/Standard/Premium, Azure AD B2C for new tenants).
+- Unknown and `manual` types are never dropped.
 
----
+## Outputs
+
+- Rows in `design-document.md` Section 3 and `service-mapping.md`
+- Gaps in `### 3.2 Open Questions / Gaps`
+- Stores for `data-migration-plan.md`
 
 ## References
 
-### Microsoft / Azure Documentation
+### Microsoft Learn: Azure for AWS professionals
 
 | Topic | Link |
 |---|---|
-| Azure for AWS professionals (overview) | https://learn.microsoft.com/en-us/azure/architecture/aws-professional/ |
-| AWS-to-Azure service comparison table | https://learn.microsoft.com/en-us/azure/architecture/aws-professional/services |
-| Azure Functions overview | https://learn.microsoft.com/en-us/azure/azure-functions/functions-overview |
-| Azure Container Apps overview | https://learn.microsoft.com/en-us/azure/container-apps/overview |
-| Azure Kubernetes Service (AKS) | https://learn.microsoft.com/en-us/azure/aks/intro-kubernetes |
-| Azure Blob Storage overview | https://learn.microsoft.com/en-us/azure/storage/blobs/storage-blobs-introduction |
-| Azure Cosmos DB for NoSQL | https://learn.microsoft.com/en-us/azure/cosmos-db/nosql/introduction |
-| Azure Service Bus overview | https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-messaging-overview |
-| Azure Event Grid overview | https://learn.microsoft.com/en-us/azure/event-grid/overview |
-| Azure Event Hubs overview | https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-about |
-| Azure Virtual Network | https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-overview |
-| Azure Application Gateway | https://learn.microsoft.com/en-us/azure/application-gateway/overview |
-| Azure Front Door | https://learn.microsoft.com/en-us/azure/frontdoor/front-door-overview |
-| Microsoft Entra Managed Identity | https://learn.microsoft.com/en-us/entra/identity/managed-identities-azure-resources/overview |
-| Azure Key Vault overview | https://learn.microsoft.com/en-us/azure/key-vault/general/overview |
-| Microsoft Defender for Cloud | https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-cloud-introduction |
-| Azure Monitor Logs (Log Analytics) | https://learn.microsoft.com/en-us/azure/azure-monitor/logs/log-analytics-overview |
-| Azure Application Insights | https://learn.microsoft.com/en-us/azure/azure-monitor/app/app-insights-overview |
-| Azure Bicep overview | https://learn.microsoft.com/en-us/azure/azure-resource-manager/bicep/overview |
+| Overview and service index | https://learn.microsoft.com/en-us/azure/architecture/aws-professional/ |
+| Compute comparison | https://learn.microsoft.com/en-us/azure/architecture/aws-professional/compute |
+| Database comparison | https://learn.microsoft.com/en-us/azure/architecture/aws-professional/databases |
+| Messaging comparison | https://learn.microsoft.com/en-us/azure/architecture/aws-professional/messaging |
+| Networking comparison | https://learn.microsoft.com/en-us/azure/architecture/aws-professional/networking |
+| Storage comparison | https://learn.microsoft.com/en-us/azure/architecture/aws-professional/storage |
+| Security and identity comparison | https://learn.microsoft.com/en-us/azure/architecture/aws-professional/security-identity |
+| Accounts and subscriptions comparison | https://learn.microsoft.com/en-us/azure/architecture/aws-professional/accounts |
+
+### Service facts used in the summary table
+
+| Topic | Link |
+|---|---|
+| API Management features by tier | https://learn.microsoft.com/en-us/azure/api-management/api-management-features |
+| API Management v2 tiers | https://learn.microsoft.com/en-us/azure/api-management/v2-service-tiers-overview |
+| Import a Function App into API Management | https://learn.microsoft.com/en-us/azure/api-management/import-function-app-as-api |
+| Azure Managed Redis overview | https://learn.microsoft.com/en-us/azure/redis/overview |
+| Azure Cache for Redis retirement FAQ | https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/retirement-faq |
+| Microsoft Entra External ID for customers | https://learn.microsoft.com/en-us/entra/external-id/customers/overview-customers-ciam |
+| Azure AD B2C end of sale notice | https://learn.microsoft.com/en-us/azure/active-directory-b2c/overview |
+| Choose between Event Grid, Event Hubs, and Service Bus | https://learn.microsoft.com/en-us/azure/service-bus-messaging/compare-messaging-services |
+| Azure SQL Managed Instance overview | https://learn.microsoft.com/en-us/azure/azure-sql/managed-instance/sql-managed-instance-paas-overview |
+| Migrate databases from AWS | https://learn.microsoft.com/en-us/azure/migration/migrate-databases-from-aws |
 
 ### AWS Documentation
 
 | Topic | Link |
 |---|---|
-| AWS Lambda developer guide | https://docs.aws.amazon.com/lambda/latest/dg/welcome.html |
-| Amazon S3 developer guide | https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html |
-| Amazon DynamoDB developer guide | https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Introduction.html |
-| Amazon SQS developer guide | https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/welcome.html |
-| Amazon EventBridge user guide | https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-what-is.html |
-| Amazon Kinesis Data Streams | https://docs.aws.amazon.com/streams/latest/dev/introduction.html |
+| CloudFormation resource type reference | https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-template-resource-type-ref.html |
 | AWS IAM user guide | https://docs.aws.amazon.com/IAM/latest/UserGuide/introduction.html |
-| AWS Secrets Manager | https://docs.aws.amazon.com/secretsmanager/latest/userguide/intro.html |
-- **For any service not in these tables**, document it as a gap in `design-document.md` under "Open Questions / Gaps" and look it up via `azure-mcp/documentation`.
-
-## Outputs
-
-- Populated rows in `outputs/azure-architecture-output/design-document.md` Section 3 (Azure Service Mapping table)
-- Populated `outputs/azure-architecture-output/service-mapping.md`
-- Any gaps documented under "Open Questions / Gaps" in the design document

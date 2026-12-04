@@ -5,8 +5,13 @@
 
 .DESCRIPTION
     Reads aws-inventory.json and, when available, parses the Service Complexity
-    Matrix from migration-assessment.md. If the assessment file is missing, the
-    script applies default complexity rules based on AWS service types.
+    Matrix from assessment-report.md (or legacy migration-assessment.md). If the
+    assessment file is missing, the script applies the default tiers listed in
+    references/complexity-scoring.md. Lambda is never Low. Services without a
+    default tier, and services with resources in unmapped_resources, score High
+    and are written to stderr as "UNMAPPED: <service>".
+
+    Exit codes: 0 summary printed, 1 inventory missing or invalid.
 
 .PARAMETER InventoryPath
     Path to the inventory JSON file.
@@ -32,8 +37,11 @@ function Show-Usage {
 Usage: ./score-complexity.ps1 [-InventoryPath <path>]
 
 Read aws-inventory.json and print a quick migration complexity summary.
-If migration-assessment.md exists beside the inventory file, the script parses the
-Service Complexity Matrix. Otherwise it applies default complexity rules.
+If assessment-report.md (or legacy migration-assessment.md) exists beside the
+inventory file, the script parses its Service Complexity Matrix. Otherwise it applies
+the default tiers in references/complexity-scoring.md. Services without a default tier
+and services listed in unmapped_resources score High and are printed to stderr as
+"UNMAPPED: <service>".
 "@ | Write-Host
 }
 
@@ -112,129 +120,65 @@ function Get-ServiceDisplayName {
     }
 }
 
+function Get-ServiceCandidate {
+    param([string[]]$Value)
+
+    foreach ($item in $Value) {
+        if ($item -match '^AWS::([A-Za-z0-9]+)::([A-Za-z0-9]+)$') {
+            $Matches[1]
+            $Matches[2]
+        } elseif (-not [string]::IsNullOrWhiteSpace($item)) {
+            $item
+        }
+    }
+}
+
+# Returns the default tier, or $null when the service has no default tier.
 function Get-DefaultTierForService {
     param(
         [string]$ServiceKey,
         [string]$ServiceType
     )
 
-    foreach ($candidate in @($ServiceKey, $ServiceType)) {
-        switch (Get-NormalizedServiceKey $candidate) {
-            'lambda' {
-                return 'Low'
-            }
-            'awslambda' {
-                return 'Low'
-            }
-            'lambdafunction' {
-                return 'Low'
-            }
-            's3' {
-                return 'Low'
-            }
-            'amazons3' {
-                return 'Low'
-            }
-            'rds' {
-                return 'Medium'
-            }
-            'amazonrds' {
-                return 'Medium'
-            }
-            'dynamodb' {
-                return 'Medium'
-            }
-            'amazondynamodb' {
-                return 'Medium'
-            }
-            'cognito' {
-                return 'High'
-            }
-            'amazoncognito' {
-                return 'High'
-            }
-            'ecs' {
-                return 'High'
-            }
-            'amazonecs' {
-                return 'High'
-            }
-            'eks' {
-                return 'Critical'
-            }
-            'amazoneks' {
-                return 'Critical'
-            }
-            'elasticache' {
-                return 'Medium'
-            }
-            'amazonelasticache' {
-                return 'Medium'
-            }
-            'sqs' {
-                return 'Low'
-            }
-            'amazonsqs' {
-                return 'Low'
-            }
-            'sns' {
-                return 'Low'
-            }
-            'amazonsns' {
-                return 'Low'
-            }
-            'eventbridge' {
-                return 'Medium'
-            }
-            'amazoneventbridge' {
-                return 'Medium'
-            }
-            'cloudwatchevents' {
-                return 'Medium'
-            }
-            'apigateway' {
-                return 'Medium'
-            }
-            'amazonapigateway' {
-                return 'Medium'
-            }
-            'restapi' {
-                return 'Medium'
-            }
-            'httpapi' {
-                return 'Medium'
-            }
-            'websocketapi' {
-                return 'Medium'
-            }
-            'cloudfront' {
-                return 'Low'
-            }
-            'amazoncloudfront' {
-                return 'Low'
-            }
-            'route53' {
-                return 'Low'
-            }
-            'amazonroute53' {
-                return 'Low'
-            }
-            'vpc' {
-                return 'Medium'
-            }
-            'amazonvpc' {
-                return 'Medium'
-            }
-            'iam' {
-                return 'High'
-            }
-            'awsiam' {
-                return 'High'
-            }
+    $defaultTiers = @{
+        'lambda' = 'Medium'; 'awslambda' = 'Medium'; 'lambdafunction' = 'Medium'
+        's3' = 'Low'; 'amazons3' = 'Low'
+        'rds' = 'Medium'; 'amazonrds' = 'Medium'
+        'dynamodb' = 'Medium'; 'amazondynamodb' = 'Medium'
+        'cognito' = 'High'; 'amazoncognito' = 'High'
+        'ecs' = 'High'; 'amazonecs' = 'High'
+        'eks' = 'High'; 'amazoneks' = 'High'
+        'elasticache' = 'Medium'; 'amazonelasticache' = 'Medium'
+        'sqs' = 'Low'; 'amazonsqs' = 'Low'
+        'sns' = 'Low'; 'amazonsns' = 'Low'
+        'eventbridge' = 'Medium'; 'amazoneventbridge' = 'Medium'; 'cloudwatchevents' = 'Medium'; 'events' = 'Medium'
+        'apigateway' = 'Medium'; 'apigatewayv2' = 'Medium'; 'amazonapigateway' = 'Medium'; 'restapi' = 'Medium'; 'httpapi' = 'Medium'; 'websocketapi' = 'Medium'
+        'cloudfront' = 'Low'; 'amazoncloudfront' = 'Low'
+        'route53' = 'Low'; 'amazonroute53' = 'Low'
+        'vpc' = 'Medium'; 'amazonvpc' = 'Medium'
+        'iam' = 'High'; 'awsiam' = 'High'
+    }
+
+    foreach ($candidate in (Get-ServiceCandidate @($ServiceKey, $ServiceType))) {
+        $normalized = Get-NormalizedServiceKey $candidate
+        if ($defaultTiers.ContainsKey($normalized)) {
+            return $defaultTiers[$normalized]
         }
     }
 
-    return 'Medium'
+    return $null
+}
+
+function Get-ResourceKey {
+    param([object]$Resource)
+
+    foreach ($name in @('arn', 'resource_arn', 'identifier', 'resource_id', 'id', 'name')) {
+        $property = $Resource.PSObject.Properties[$name]
+        if ($null -ne $property -and $property.Value -is [string] -and -not [string]::IsNullOrWhiteSpace($property.Value)) {
+            return $property.Value
+        }
+    }
+    return $null
 }
 
 function Get-EffortForTier {
@@ -316,7 +260,12 @@ function Invoke-ComplexitySummary {
         throw 'Inventory file must contain a non-empty services object.'
     }
 
-    $assessmentPath = Join-Path (Split-Path $Path -Parent) 'migration-assessment.md'
+    $inventoryDirectory = Split-Path $Path -Parent
+    $assessmentPath = Join-Path $inventoryDirectory 'assessment-report.md'
+    $legacyAssessmentPath = Join-Path $inventoryDirectory 'migration-assessment.md'
+    if (-not (Test-Path $assessmentPath -PathType Leaf) -and (Test-Path $legacyAssessmentPath -PathType Leaf)) {
+        $assessmentPath = $legacyAssessmentPath
+    }
     $rows = @{}
     $parsedRows = 0
 
@@ -366,6 +315,23 @@ function Invoke-ComplexitySummary {
 
     if ($parsedRows -eq 0) {
         Write-Host '==> No usable Service Complexity Matrix found; applying default complexity rules' -ForegroundColor Yellow
+        $unmappedKeys = @()
+        $unmappedTypes = @()
+        if ($inventory.PSObject.Properties.Name -contains 'unmapped_resources') {
+            foreach ($entry in @($inventory.unmapped_resources)) {
+                if ($entry -isnot [pscustomobject]) {
+                    continue
+                }
+                $key = Get-ResourceKey $entry
+                if ($key) {
+                    $unmappedKeys += $key
+                }
+                if ($entry.PSObject.Properties.Name -contains 'resource_type') {
+                    $unmappedTypes += [string]$entry.resource_type
+                }
+            }
+        }
+
         foreach ($serviceEntry in $serviceEntries) {
             $serviceKey = $serviceEntry.Name
             $service = $serviceEntry.Value
@@ -379,6 +345,23 @@ function Invoke-ComplexitySummary {
 
             $serviceType = if ($service.PSObject.Properties.Name -contains 'service_type') { [string]$service.service_type } else { $serviceKey }
             $complexity = Get-DefaultTierForService -ServiceKey $serviceKey -ServiceType $serviceType
+            $isUnmapped = $false
+            foreach ($resource in @($service.resources)) {
+                if ($resource -isnot [pscustomobject]) {
+                    continue
+                }
+                $resourceType = if ($resource.PSObject.Properties.Name -contains 'resource_type') { [string]$resource.resource_type } else { $serviceType }
+                if ($unmappedKeys -contains (Get-ResourceKey $resource) -or $unmappedTypes -contains $resourceType) {
+                    $isUnmapped = $true
+                }
+            }
+            if ($unmappedTypes -contains $serviceType) {
+                $isUnmapped = $true
+            }
+            if ($null -eq $complexity -or $isUnmapped) {
+                $complexity = 'High'
+                $Host.UI.WriteErrorLine("UNMAPPED: $serviceKey ($serviceType)")
+            }
             $serviceName = Get-ServiceDisplayName -ServiceKey $serviceKey -ServiceType $serviceType
             $effort = (Get-EffortForTier $complexity) * $countValue
 
@@ -421,7 +404,8 @@ if ($Help) {
 try {
     Invoke-ComplexitySummary -Path $InventoryPath
 } catch {
-    Write-Host "❌ $($_.Exception.Message)" -ForegroundColor Yellow
+    $Host.UI.WriteErrorLine("❌ $($_.Exception.Message)")
+    exit 1
 }
 
 exit 0

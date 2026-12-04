@@ -128,3 +128,6 @@ __pycache__/
 
 # Generated eval dashboard (recreated by evals/dashboard.py)
 evals/dashboard.html
+
+# Copilot prompt tracking and review working files
+.copilot-tracking/

@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
+id: eval:skill/eventing-and-messaging/should-trigger
+name: eventing-and-messaging triggers on an implicit request
+description: Validates eventing-and-messaging triggers from task wording alone; the prompt does not name the skill.
+tags:
+  - smoke
+  - trigger
+  - skill-core
+  - skill:eventing-and-messaging
+  - agent:azure-architect
+  - agent:code-refactor
+  - agent:iac-transformation
+inputs:
+  prompt: "We use SQS FIFO queues, SNS fan-out, EventBridge rules, and a Kinesis stream; map them to Azure and keep ordering and dead-lettering."
+expected:
+  should_trigger: true
+graders:
+  - type: trigger
+    name: skill-activates
+    config:
+      skill_path: "skills/eventing-and-messaging"
+      mode: "positive"
+    weight: 1.0

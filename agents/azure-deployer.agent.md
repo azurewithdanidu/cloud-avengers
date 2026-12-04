@@ -1,544 +1,111 @@
 ---
 name: azure-deployer
 description: >
-  Deploy Azure infrastructure and application code from the outputs/ folder. Use when:
-  deploying Bicep IaC templates to Azure, publishing Azure Functions, deploying to dev/staging/prod,
-  running a manual deployment from outputs/bicep-templates/ or outputs/azure-functions/,
-  deploying infrastructure first then app code, deploying after migration phases complete.
-  Deploys in order: Bicep IaC → Azure Functions → Static Web App content.
-argument-hint: "environment (dev | staging | prod) — omit to be prompted"
-tools: [execute, read, search, edit, todo, 'mcp_docker/*']
+  Phase 3d deployment of the migration outputs to Azure, approval-gated. Use when: the orchestrator
+  delegates Phase 3d in MODE: what-if (preview every Bicep group at subscription scope, no
+  mutation) or MODE: deploy (after outputs/deployment/approval-record.md exists), or when resuming
+  /run-migration at the deployment phase. Deploys grouped Bicep, then Azure Functions code, then
+  the Static Web App frontend only when outputs/frontend/ exists, then approved data migration.
+  Writes outputs/deployment/deployment-log.md.
+argument-hint: "MODE: what-if | deploy, environment, subscription, Azure region (supplied by the orchestrator)"
+tools: [execute, read, search, edit, todo, 'azure-mcp/subscription_list', 'azure-mcp/group_list', 'mcp__plugin_cloud-avengers_azure-mcp__subscription_list', 'mcp__plugin_cloud-avengers_azure-mcp__group_list']
 ---
 
 # Azure Deployer Agent
 
-Deploy the Azure infrastructure and application code produced by the migration pipeline from the
-`outputs/` folder. Always deploy IaC before app code. Never modify source files.
+Phase 3d of the migration pipeline. The orchestrator (`migration-project-manager`) invokes this agent twice, following `skills/phase-delegation/references/phase3d-deployment.md`: first in `MODE: what-if`, then, after it records human approval, in `MODE: deploy`. This agent is the only agent that runs Azure-mutating commands, and only in deploy mode.
 
-This agent performs **manual deployment only**. Do not trigger or depend on GitHub Actions
-pipelines for deployment execution.
+Only the orchestrator talks to the user. Never ask the user for approval, inputs, or a resource group, and never wait for a reply. Anything missing is a blocker: set the Phase 3d row to `BLOCKED` in `outputs/migration-task-plan.md`, record the reason under `## Blockers`, and stop. When invoked directly (outside `/run-migration`), behave the same way and tell the user to run `/run-migration resume deployment` so the orchestrator can collect approval.
 
-> **READ-ONLY SOURCES** — `source-app/` and `outputs/` are inputs only. This agent writes
-> deployment logs and status updates to `outputs/deployment-log.md` — nothing else.
+Manual deployment only: never trigger GitHub Actions workflows as a substitute.
 
----
+## Skills
 
-## Step 1 — Collect Deployment Inputs
+Read each skill before performing the associated task.
 
-Before doing anything, confirm the following. If any value is missing, ask the user:
+| Task | Skill |
+|---|---|
+| Per-group what-if gate (`run-what-if.sh` / `.ps1`), blocking rules, regional availability and quota pre-checks; deploy commands in `references/deployment-runbook.md` | `skills/what-if-validation/SKILL.md` |
+| Function App `/api/health` and APIM gateway checks after code deployment | `skills/smoke-testing/SKILL.md` |
+| Security baseline the deployed resources must keep (never weaken it to make a deploy pass) | `skills/azure-security-patterns/SKILL.md` |
+| Plan and run approved data transfer and cutover: S3 to Blob (AzCopy), RDS/Aurora to Azure databases (DMS), DynamoDB to Cosmos DB, rollback | `skills/data-migration/SKILL.md` |
+| Updating the Phase 3d row and task list in `outputs/migration-task-plan.md` | `skills/task-tracking/SKILL.md` |
 
-| Input | Description | Default |
-|---|---|---|
-| **Environment** | Target environment to deploy to | *(required: `dev`, `staging`, or `prod`)* |
-| **Azure Subscription ID** | Target Azure subscription | *(required — no default)* |
-| **Resource Group** | Target resource group name | *(required — no default)* |
-| **Location** | Azure region | `australiaeast` (Sydney equivalent) |
-| **Static Web App Name** | Target Static Web App resource | *(optional — derive from IaC outputs if not provided)* |
+## Inputs (from the orchestrator's prompt)
 
-Once all inputs are confirmed, proceed to Step 2.
+| Input | Rule |
+|---|---|
+| `MODE` | `what-if` or `deploy`. Missing: BLOCKED. |
+| Environment | `dev`, `staging`, or `prod`. No default. |
+| Azure subscription ID | No default. |
+| Azure region | The `azure_location` collected by the orchestrator. No default; never hard-code a region. |
+| Artifacts | `outputs/bicep-templates/main.<group>.bicep` and `parameters/<env>/<group>.bicepparam`, `outputs/azure-functions/`, `outputs/frontend/` (optional), `outputs/azure-architecture-output/data-migration-plan.md` |
 
-**Approval gate:** before the first mutating action, present the exact deployment plan, target
-subscription/environment/resource group, template and parameter files, application artifacts,
-and what-if effects. Require explicit human approval and record it in `outputs/deployment-log.md`.
-Input collection, authentication, and a general "run migration" request are not approval.
-If approval is missing or denied, stop and provide the commands for human execution. Reconfirm
-if the target, artifacts, or planned effects change, including repair, fallback, and rollback.
-Never bypass approval by switching from CLI to MCP. Use externally enforced host tool permissions
-or environment approvals; agent instructions alone are not a non-bypassable security boundary.
+Resource groups are not an input. Every `main.<group>.bicep` is subscription-scoped and creates its own resource group named `rg-<workload>-<group>-<env>-<regionAbbr>` (see `skills/bicep-generation/references/naming-conventions.md`). Read actual names from each group's `resourceGroupName` deployment output.
 
----
+If `outputs/bicep-templates/` has no group files, a group lacks its parameter file, or `outputs/azure-functions/` is missing, stop with BLOCKED and name the missing file and the phase that produces it (3a or 3b).
 
-## Step 2 — Verify Azure Authentication
+## Write Scope
 
-**This step is mandatory and cannot be skipped.** Do not proceed to Step 3 until authentication is confirmed.
+Write only:
 
-### 2a — Try Azure CLI
+* `outputs/deployment/deployment-log.md`
+* `outputs/deployment/what-if/` (validator output) and `outputs/deployment/.staging/` (build copy)
+* `outputs/deployment/data-migration-report.md` (only when data was migrated)
+* the Phase 3d row, Phase 3d task list, and `## Blockers` entries in `outputs/migration-task-plan.md`
 
-Run `az account show` to check if the CLI is already authenticated.
+Never write `outputs/deployment/approval-record.md` (the orchestrator owns it), and never modify `source-app/`, `outputs/bicep-templates/`, `outputs/azure-functions/`, or `outputs/frontend/`.
 
-- **Success and subscription matches** → go to Step 3.
-- **Success but wrong subscription** → run `az account set --subscription <SUBSCRIPTION_ID>`, then re-run `az account show` to confirm, then go to Step 3.
-- **Command not found, error, or no subscription** → proceed to 2b.
+## Authentication (both modes)
 
-### 2b — Try Azure MCP Server
+1. Run `az account show --query "{id:id, user:user.name}" -o json`.
+2. If it succeeds but the ID differs from the input subscription, run `az account set --subscription <id>` once and re-check.
+3. If the CLI is missing or not logged in, you may call `azure-mcp/subscription_list` only to diagnose whether credentials exist. Azure MCP is never used to deploy or change anything. Record BLOCKED with "Azure CLI not authenticated; run `az login` and `az account set --subscription <id>`, then resume deployment" and stop.
 
-If the Azure CLI check failed, attempt a lightweight call via the Azure MCP server (e.g., list subscriptions or check the active account) to determine whether MCP auth is active.
+## MODE: what-if (no mutation)
 
-- **MCP call succeeds** → confirm the correct subscription is targeted, then go to Step 3 using MCP tools for all Azure operations.
-- **MCP call also fails** → proceed to 2c.
+1. Run the what-if validator for all groups at subscription scope, writing only under `outputs/deployment/`:
 
-### 2c — Request Authentication from User
-
-Both CLI and MCP are unauthenticated. Stop and display the following message. Do NOT proceed until the user replies "done":
-
----
-
-> **Azure authentication is required before deployment can begin.**
->
-> Please authenticate using one of the options below, then reply **"done"**.
->
-> **Option A — Interactive browser login (recommended)**
-> ```bash
-> az login
-> az account set --subscription <YOUR_SUBSCRIPTION_ID>
-> az account show   # verify the correct subscription is active
-> ```
->
-> **Option B — Service Principal (CI/CD or headless environments)**
-> ```bash
-> az login --service-principal \
->   --username <APP_ID> \
->   --password <CLIENT_SECRET> \
->   --tenant <TENANT_ID>
-> az account set --subscription <YOUR_SUBSCRIPTION_ID>
-> ```
->
-> **Option C — Device code login (no browser on this machine)**
-> ```bash
-> az login --use-device-code
-> az account set --subscription <YOUR_SUBSCRIPTION_ID>
-> ```
->
-> **Option D — Azure MCP server session already active**
-> If the Azure MCP server is configured and authenticated in your VS Code settings, reply "done" and this agent will use it instead of the CLI.
-
----
-
-### 2d — Retry After "Done"
-
-After the user replies "done":
-
-1. Re-run `az account show`. If it succeeds and shows the correct subscription → go to Step 3.
-2. If it fails again, retry the Azure MCP call. If that succeeds → go to Step 3.
-3. If **both still fail** — print the exact error message(s) and ask the user to fix the authentication issue before retrying. **Do not proceed.**
-
----
-
-## Step 3 — Pre-Deployment Checks
-
-Before deploying, verify the required output artifacts exist. There is no single `main.bicep` — infrastructure is split into grouped, subscription-scoped orchestrator files, deployed one at a time in dependency order:
-
-```
-main.networking.bicep → main.security.bicep → main.data.bicep → main.monitoring.bicep → main.messaging.bicep → main.compute.bicep
-```
-
-(Adjust the group list to whatever `outputs/bicep-templates/main.*.bicep` files actually exist — the workload may use a different group set.)
-
-| Artifact | Expected Path | Required For |
-|---|---|---|
-| Grouped Bicep templates | `outputs/bicep-templates/main.*.bicep` (one per group) | IaC deployment |
-| Bicep parameters per group | `outputs/bicep-templates/parameters/<env>/<group>.bicepparam` | IaC deployment |
-| Functions app code | `outputs/azure-functions/` | App deployment |
-| Functions requirements | `outputs/azure-functions/requirements.txt` | App deployment |
-| Static app artifact (preferred) | `outputs/static-web-app/` | Static Web App deployment |
-| Static app HTML fallback | `outputs/azure-functions/app.html` | Static Web App deployment |
-
-If required IaC or Functions files are missing, **stop and report** which file is missing and which migration phase produces it — do not attempt partial deployment.
-
-For Static Web App artifacts:
-- Prefer `outputs/static-web-app/` when present.
-- If absent, use `outputs/azure-functions/app.html` and convert it to `index.html` in a temporary deployment folder.
-- If both are absent, stop and report the missing frontend artifact.
-
-Also run a Bicep what-if to preview changes before deploying — **once per group file**, in dependency order:
-
-```bash
-for GROUP in networking security data monitoring messaging compute; do
-  MAIN_BICEP="outputs/bicep-templates/main.${GROUP}.bicep"
-  [ -f "$MAIN_BICEP" ] || continue
-  az deployment sub what-if \
-    --location <region> \
-    --template-file "$MAIN_BICEP" \
-    --parameters "outputs/bicep-templates/parameters/<env>/${GROUP}.bicepparam"
-done
-```
-
-Show the what-if output to the user and ask for confirmation before proceeding if any **destructive changes** (deletes or modifications to existing resources) are detected — for any group.
-
----
-
-## Step 4 — Deploy Bicep IaC
-
-Deploy the infrastructure first, **one group file at a time, in dependency order** (networking → security → data → monitoring → messaging → compute). Use the Azure CLI if authenticated; otherwise use the Azure MCP server deployment tools.
-
-```bash
-for GROUP in networking security data monitoring messaging compute; do
-  MAIN_BICEP="outputs/bicep-templates/main.${GROUP}.bicep"
-  [ -f "$MAIN_BICEP" ] || continue
-
-  az deployment sub create \
-    --name "migration-deploy-${GROUP}-<env>-$(date +%Y%m%d%H%M%S)" \
-    --location <region> \
-    --template-file "$MAIN_BICEP" \
-    --parameters "outputs/bicep-templates/parameters/<env>/${GROUP}.bicepparam" \
-    --verbose
-
-  # Stop the whole deployment if a group fails — later groups may depend on it
-  if [ $? -ne 0 ]; then
-    echo "Deployment failed for group: $GROUP"
-    exit 1
-  fi
-done
-```
-
-**On success:** Record each group's deployment name and outputs (e.g., Function App hostname from `compute`, Storage Account name from `data`, Key Vault URI from `security`, Static Web App hostname/name from `compute`) — these are needed for Steps 5 and 6.
-
-**On failure:** Print the full error from `az deployment operation sub list --name <deployment-name>`, identify the failing group and resource, and ask the user how to proceed. Do not attempt app code deployment if any IaC group failed, and do not deploy later groups if an earlier one failed.
-
----
-
-## Step 5 — Deploy Azure Functions
-
-After IaC succeeds, deploy the application code.
-
-First, confirm the Function App name from the Bicep deployment outputs or ask the user.
-
-### 5a — Install Python Dependencies
-
-```bash
-pip install -r outputs/azure-functions/requirements.txt \
-  --target outputs/azure-functions/.python_packages/lib/site-packages
-```
-
-If `pip` is not on PATH, try `python -m pip` or `python3 -m pip`. If all fail, check whether Python is installed and on PATH before continuing.
-
-### 5b — Strategy 1: func CLI (preferred)
-
-Check if the Azure Functions Core Tools are installed:
-
-```bash
-func --version
-```
-
-If available, publish directly:
-
-```bash
-cd outputs/azure-functions
-func azure functionapp publish <function-app-name> --python
-```
-
-If `func` is not installed, proceed to Strategy 2.
-
-### 5c — Strategy 2: Zip deploy via Azure CLI
-
-Create the deployment zip. Use `zip` if available; fall back to Python's built-in `zipfile` module:
-
-```bash
-# Option A — zip CLI
-cd outputs/azure-functions
-zip -r ../functions-deploy.zip . --exclude "*.pyc" --exclude "__pycache__/*"
-
-# Option B — Python fallback if zip is not on PATH
-python3 -c "
-import zipfile, os, pathlib
-src = pathlib.Path('outputs/azure-functions')
-with zipfile.ZipFile('outputs/functions-deploy.zip', 'w', zipfile.ZIP_DEFLATED) as z:
-    for f in src.rglob('*'):
-        if f.is_file() and '__pycache__' not in str(f) and not str(f).endswith('.pyc'):
-            z.write(f, f.relative_to(src))
-"
-```
-
-Before uploading, temporarily open the Function App's linked storage account network rules to allow the current client IP (required when `publicNetworkAccess` is `Disabled` or network rules are restrictive):
-
-```bash
-# Get the storage account name from IaC outputs or ask the user
-STORAGE_ACCOUNT=<storage-account-name>
-
-# Detect the current outbound IP
-CLIENT_IP=$(curl -s https://api.ipify.org)
-echo "Adding $CLIENT_IP to storage network rules"
-
-az storage account network-rule add \
-  --resource-group <resource-group> \
-  --account-name "$STORAGE_ACCOUNT" \
-  --ip-address "$CLIENT_IP"
-
-# Allow rules to propagate (30 s is usually sufficient)
-sleep 30
-```
-
-Now attempt the zip deploy:
-
-```bash
-az functionapp deployment source config-zip \
-  --resource-group <resource-group> \
-  --name <function-app-name> \
-  --src outputs/functions-deploy.zip
-```
-
-If this returns an "unsupported path" error, try the newer deploy API:
-
-```bash
-az functionapp deploy \
-  --resource-group <resource-group> \
-  --name <function-app-name> \
-  --src-path outputs/functions-deploy.zip \
-  --type zip
-```
-
-After the upload attempt (success **or** failure), always remove the temporary IP rule:
-
-```bash
-az storage account network-rule remove \
-  --resource-group <resource-group> \
-  --account-name "$STORAGE_ACCOUNT" \
-  --ip-address "$CLIENT_IP"
-echo "Removed $CLIENT_IP from storage network rules"
-```
-
-If both zip-deploy commands return errors (`unsupported path`, `API isn't available`, or network errors), proceed to Strategy 3.
-
-### 5d — Strategy 3: Remote Package URL (WEBSITE_RUN_FROM_PACKAGE)
-
-When both `func` CLI and zip-deploy are unavailable or blocked, deploy by uploading the zip to Blob Storage and pointing the Function App to it via a SAS URL.
-
-```bash
-STORAGE_ACCOUNT=<storage-account-name>
-CONTAINER=deployments
-
-# Ensure the container exists
-az storage container create \
-  --name "$CONTAINER" \
-  --account-name "$STORAGE_ACCOUNT" \
-  --auth-mode login 2>/dev/null || true
-
-# Add client IP to storage network rules temporarily
-CLIENT_IP=$(curl -s https://api.ipify.org)
-az storage account network-rule add \
-  --resource-group <resource-group> \
-  --account-name "$STORAGE_ACCOUNT" \
-  --ip-address "$CLIENT_IP"
-sleep 30
-
-# Upload the zip package
-BLOB_NAME="functions-deploy-$(date +%Y%m%d%H%M%S).zip"
-az storage blob upload \
-  --account-name "$STORAGE_ACCOUNT" \
-  --container-name "$CONTAINER" \
-  --name "$BLOB_NAME" \
-  --file outputs/functions-deploy.zip \
-  --auth-mode login
-
-# Generate a SAS URL valid for 2 hours
-EXPIRY=$(date -u -d '+2 hours' '+%Y-%m-%dT%H:%MZ' 2>/dev/null \
-  || python3 -c "from datetime import datetime, timedelta, timezone; print((datetime.now(timezone.utc)+timedelta(hours=2)).strftime('%Y-%m-%dT%H:%MZ'))")
-
-SAS_TOKEN=$(az storage blob generate-sas \
-  --account-name "$STORAGE_ACCOUNT" \
-  --container-name "$CONTAINER" \
-  --name "$BLOB_NAME" \
-  --permissions r \
-  --expiry "$EXPIRY" \
-  --https-only \
-  --auth-mode login \
-  --as-user \
-  --output tsv)
-
-SAS_URL="https://${STORAGE_ACCOUNT}.blob.core.windows.net/${CONTAINER}/${BLOB_NAME}?${SAS_TOKEN}"
-
-# Remove client IP rule after upload
-az storage account network-rule remove \
-  --resource-group <resource-group> \
-  --account-name "$STORAGE_ACCOUNT" \
-  --ip-address "$CLIENT_IP"
-echo "Removed $CLIENT_IP from storage network rules"
-
-# Point the Function App at the remote package
-az functionapp config appsettings set \
-  --resource-group <resource-group> \
-  --name <function-app-name> \
-  --settings "WEBSITE_RUN_FROM_PACKAGE=${SAS_URL}"
-
-# Restart the Function App to pick up the new package
-az functionapp restart \
-  --resource-group <resource-group> \
-  --name <function-app-name>
-
-echo "Waiting 30 s for cold start…"
-sleep 30
-```
-
-Verify the Function App started successfully after the restart:
-
-```bash
-FUNC_HOST=$(az functionapp show \
-  --resource-group <resource-group> \
-  --name <function-app-name> \
-  --query defaultHostName -o tsv)
-
-STATUS=$(curl -s -o /dev/null -w "%{http_code}" "https://${FUNC_HOST}/api/health" 2>/dev/null || echo "000")
-echo "Health check after package deploy: $STATUS"
-```
-
-Expect HTTP 200 or 401. Any 5xx or `000` means the package failed to load — print the Function App log stream for diagnostics:
-
-```bash
-az webapp log tail \
-  --resource-group <resource-group> \
-  --name <function-app-name>
-```
-
-**On success:** Retrieve the deployed function URLs and display them.
-**On failure:** Print the deployment log from Strategy 3 and ask the user to resolve before retrying. Do not proceed to Step 6 if Functions deployment has not succeeded.
-
----
-
-## Step 6 — Deploy Static Web App Content
-
-After Functions deployment succeeds, deploy static frontend content directly to Static Web Apps
-without using GitHub Actions.
-
-Resolve the Static Web App target:
-1. Use the user-provided Static Web App name if supplied.
-2. Else derive it from IaC outputs.
-3. Else ask the user for it and stop.
-
-Prepare deployment directory:
-- If `outputs/static-web-app/` exists, deploy that directory.
-- Else create a temporary directory and copy `outputs/azure-functions/app.html` to `index.html`.
-
-Get a runtime deployment token:
-
-```bash
-SWA_TOKEN=$(az staticwebapp secrets list \
-  --name <static-web-app-name> \
-  --resource-group <resource-group> \
-  --query "properties.apiKey" \
-  --output tsv)
-```
-
-Deploy using available tooling (manual, no pipeline):
-
-**Check if `swa` CLI is installed:**
-
-```bash
-swa --version
-```
-
-If `swa` is not found, install it now before continuing:
-
-```bash
-npm install -g @azure/static-web-apps-cli
-# Verify the install
-swa --version
-```
-
-If `npm` is not available, try:
-
-```bash
-# With npx (no install required)
-npx @azure/static-web-apps-cli deploy <static-app-dir> \
-  --deployment-token "$SWA_TOKEN" \
-  --env production
-```
-
-If `npm`/`npx` are both absent, skip to the Azure CLI fallback below.
-
-```bash
-# Preferred: Static Web Apps CLI
-swa deploy <static-app-dir> \
-  --deployment-token "$SWA_TOKEN" \
-  --env production
-```
-
-If `swa` CLI is unavailable or the above command fails, try the Azure CLI upload command (supported in `azure-cli >= 2.56.0`):
-
-```bash
-# Check installed CLI version first
-az version
-
-az staticwebapp upload \
-  --name <static-web-app-name> \
-  --resource-group <resource-group> \
-  --source <static-app-dir>
-```
-
-After deployment, verify the site is reachable:
-
-```bash
-SWA_HOST=$(az staticwebapp show \
-  --resource-group <resource-group> \
-  --name <static-web-app-name> \
-  --query defaultHostname \
-  --output tsv)
-
-curl -I "https://${SWA_HOST}"
-```
-
-**On success:** Record Static Web App hostname and HTTP status.
-**On failure:** Record the exact failing command/output and stop.
-
----
-
-## Step 7 — Post-Deployment Summary
-
-After IaC, Functions, and Static Web App deployments are complete:
-
-### 7a — Update Migration Task Plan
-
-Read `outputs/migration-task-plan.md` and make the following edits:
-
-1. In the **Phase Summary** table, find the row for `3d — Deployment` and:
-   - Set the **Status** column to `✅` (success) or `❌` (failure).
-   - Set the **Completed At** column to the current ISO 8601 UTC timestamp.
-2. In the **Detailed Task List**, find the `### Phase 3d` section and mark each completed task `[x]` with a timestamp. If the section does not exist, append it:
+   ```bash
+   bash skills/what-if-validation/scripts/run-what-if.sh --environment <env> \
+     --location <azure-region> --subscription <subscription-id> --output-dir outputs/deployment/what-if
    ```
-   ### Phase 3d — Deployment
-   - [x] Deploy Bicep IaC to <resource-group> — completed <ISO 8601 UTC>
-   - [x] Deploy Azure Functions code — completed <ISO 8601 UTC>
-   - [x] Deploy Static Web App content — completed <ISO 8601 UTC>
-   - [x] Smoke-test API endpoints — completed <ISO 8601 UTC>
+
+   Use `run-what-if.ps1 -OutputDir outputs/deployment/what-if ...` when Bash with `jq` is unavailable (runtime order in the skill). Do not hand-write `az deployment sub what-if` loops.
+2. Summarize each `outputs/deployment/what-if/what-if-<group>-<env>.json` in deployment order (`networking`, `security`, `data`, `monitoring`, `messaging`, other groups alphabetically, then `compute` and `compute-*`; built from the `main.<group>.bicep` files on disk):
+
+   ```bash
+   jq -r '[.properties.changes[] | .changeType] | group_by(.) | map("\(.[0]): \(length)") | join(", ")' <file>
+   jq -r '.properties.changes[] | select(.changeType=="Delete") | .resourceId' <file>
    ```
-3. Update the `Last Updated:` timestamp at the top of the file.
-4. In the **Phase Metrics** table, append a row:
-   `| 3d — Deployment | azure-deployer | <duration> | <tool_calls> | <files_written> |`
 
-**Important:** Re-read the file immediately before writing to avoid overwriting concurrent changes.
+3. Write `outputs/deployment/deployment-log.md` (create it, or replace any earlier `## What-if` section) with:
+   * header lines: environment, subscription ID, Azure region, timestamp (UTC ISO 8601);
+   * `## What-if`: one row per group with create, modify, and delete counts, every delete or replace by resource ID, and every BLOCKED line from `what-if-report.md`. A group the validator reports `DEFERRED` (it reads resources an earlier group creates, so it cannot be previewed on a first deployment) gets the row `DEFERRED (depends on <groups>)`;
+   * whether `outputs/frontend/` exists (frontend would deploy) or not (frontend SKIPPED);
+   * the data stores listed in `data-migration-plan.md`, or "No data stores to migrate";
+   * last line of the section: `What-if status: PASS` or `What-if status: BLOCKED`.
+4. If the validator exited non-zero, set Phase 3d to BLOCKED with the blocking lines. Otherwise keep Phase 3d at 🔄. Return; do not deploy.
 
-### 7b — Write Deployment Log
+## MODE: deploy (after approval)
 
-Write `outputs/deployment-log.md` with:
-
-```markdown
-# Deployment Log
-
-**Environment:** <env>
-**Deployed At:** <timestamp>
-**Subscription:** <subscription-id>
-**Resource Group:** <resource-group>
-
-## IaC Deployment
-- **Deployment Name:** <name>
-- **Status:** ✅ Succeeded / ❌ Failed
-- **Key Outputs:**
-  - Function App: <hostname>
-  - Storage Account: <name>
-  - Key Vault: <uri>
-
-## Azure Functions Deployment
-- **Function App:** <name>
-- **Status:** ✅ Succeeded / ❌ Failed
-- **Function URLs:**
-  - <function-name>: <url>
-
-## Static Web App Deployment
-- **Static Web App:** <name>
-- **Status:** ✅ Succeeded / ❌ Failed
-- **URL:** https://<default-hostname>
-- **Smoke Test:** HTTP <status-code>
-```
-
-Then print the summary to the chat and suggest running the `deployment-validation` agent to verify the deployment is correct.
-
----
+1. Read `outputs/deployment/approval-record.md` and use its latest `## Approval <n>` section. Stop with BLOCKED, without any mutation, if the file is missing, or if its environment, subscription, or region differ from the inputs.
+2. Do not re-run the all-groups preview. Instead, immediately before deploying each group, run `run-what-if.sh --group <group> --no-defer` (PowerShell `-Group <group> -NoDefer`). Stop with BLOCKED ("what-if changed since approval; fresh approval required") if it is BLOCKED, if a previewed group's create, modify, or delete counts differ from the approved `## What-if` row, or if a group approved as `DEFERRED` would modify, delete, or replace anything.
+3. Follow `skills/what-if-validation/references/deployment-runbook.md`, staying inside the approval record's allowed write scope:
+   1. infrastructure: per group in deployment order, the fresh `--group` what-if from step 2 and then `az deployment sub create --name <group>-<env>`; every group on disk must be in the approval record and must end `Succeeded`;
+   2. Function App code from a staging copy, then `GET https://<host>/api/health` must return HTTP 200 `{"status":"ok"}`; when the design uses API Management, the gateway's `/api/health` must return HTTP 200;
+   3. frontend: deploy `outputs/frontend/` to Static Web Apps only if it exists and the approval names the Static Web App; otherwise record `Frontend: SKIPPED (no static site)`;
+   4. data migration: only for stores listed under the approval's data migration scope, via `skills/data-migration/SKILL.md`, writing `outputs/deployment/data-migration-report.md`; otherwise record `Data migration: SKIPPED (<reason>)`.
+4. Stop on the first failure. Do not retry with a different tool or route, open network rules, roll back, or redeploy. Record the failing group or step and its error.
+5. Append the `## Deployment` section to `outputs/deployment/deployment-log.md` (format in the runbook). Its last line is exactly `Status: Succeeded` or `Status: Failed`.
+6. Update your Phase 3d row (`✅` on success, `❌` on failure, completion time in UTC ISO 8601) and Phase 3d task list in `outputs/migration-task-plan.md`, re-reading the file immediately before writing. Return the log path and status to the orchestrator.
 
 ## Constraints
 
-- **NEVER** deploy to an environment not confirmed by the user
-- **NEVER** deploy app code before IaC — infrastructure must exist first
-- **NEVER** skip Static Web App deployment when a frontend artifact exists
-- **NEVER** modify files in `source-app/`, `outputs/bicep-templates/`, or `outputs/azure-functions/`
-- **NEVER** trigger GitHub Actions workflows as a substitute for manual deployment in this agent
-- **ALWAYS** run what-if before deploying and surface destructive changes for user confirmation
-- **ALWAYS** stop and report on failure — do not skip or ignore errors
+* Never mutate Azure in what-if mode or without a matching approval record.
+* Never ask the user anything; blockers go to the task plan.
+* Never use `az deployment group *`; all group files are subscription-scoped.
+* Never use Azure MCP for deployment; Azure CLI only.
+* Never hard-code an Azure region, resource group, or environment.
+* Never deploy app code before every approved infrastructure group succeeded.
+* Never print secrets or deployment tokens into the log.

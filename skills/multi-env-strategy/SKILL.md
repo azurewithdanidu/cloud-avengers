@@ -1,6 +1,6 @@
 ---
 name: multi-env-strategy
-description: 'Define the GitHub Environments and promotion path for dev, staging, and prod. Use when: configuring deployment approvals, secret naming, branch protection, promotion gates, or rollback rules for Azure migration workflows.'
+description: 'Define the GitHub Environments and promotion path for dev, staging, and prod. Use when: configuring deployment approvals, secret naming, branch protection, promotion gates, or rollback rules for Azure migration workflows. DO NOT USE FOR: creating OIDC federated credentials, Azure login from a workflow, or deploy identity role assignments (use github-actions-oidc).'
 ---
 
 # Multi-Environment Strategy Skill
@@ -21,15 +21,15 @@ Establish a repeatable and auditable promotion model from `dev` to `staging` to 
 | Path | Why it matters |
 |---|---|
 | `outputs/azure-architecture-output/design-document.md` | Section 11 defines the CI/CD contract |
-| `.github/workflows/` | Workflow files that must reference environments correctly |
+| `outputs/github-workflows/` | Generated workflow files that must reference environments correctly |
 | `outputs/bicep-templates/parameters/` | Environment-specific parameter files |
 
 ## Outputs
 
 | Path | Result |
 |---|---|
-| `outputs/pipeline/setup-environments.md` | Human setup guide for GitHub repository settings |
-| `.github/workflows/*.yml` | Workflow files with explicit environment usage and promotion logic |
+| `outputs/github-workflows/setup-environments.md` | Human setup guide for GitHub repository settings |
+| `outputs/github-workflows/*.yml` | Workflow files with explicit environment usage and promotion logic; users copy them into their application repository's `.github/workflows/` |
 
 ## Process
 
@@ -73,12 +73,9 @@ Use these names consistently. `DEV`, `STAGING`, and `PROD` are the only valid `{
 | `AZURE_CLIENT_ID_PROD` | Repository secret | `AZURE_CLIENT_ID_PROD` | Federated identity app registration for prod |
 | `AZURE_TENANT_ID` | Repository secret | `AZURE_TENANT_ID` | Shared unless environments span tenants |
 | `AZURE_SUBSCRIPTION_ID` | Repository secret | `AZURE_SUBSCRIPTION_ID` | Shared subscription default; use env-specific variants only if subscriptions differ |
-| `RESOURCE_GROUP_NAME_DEV` | Repository variable or environment variable | `rg-orders-dev-aue` | Environment-specific resource group |
-| `RESOURCE_GROUP_NAME_STAGING` | Repository variable or environment variable | `rg-orders-staging-aue` | Environment-specific resource group |
-| `RESOURCE_GROUP_NAME_PROD` | Repository variable or environment variable | `rg-orders-prod-aue` | Environment-specific resource group |
-| `FUNCTION_APP_NAME_DEV` | Variable | `func-orders-dev` | Example service-specific value |
-| `FUNCTION_APP_NAME_STAGING` | Variable | `func-orders-staging` | Example service-specific value |
-| `FUNCTION_APP_NAME_PROD` | Variable | `func-orders-prod` | Example service-specific value |
+| `AZURE_LOCATION` | Environment variable | the target region collected by the orchestrator | Never hard-coded in YAML |
+
+Resource group and Function App names are not variables. Each group template creates its resource group (`rg-<workload>-<group>-<env>-<regionAbbr>`, for example `rg-orders-compute-dev-aue`), and workflows read the names from the group deployment outputs (`resourceGroupName`, `functionAppName`).
 
 **Workflow mapping example**
 
@@ -142,13 +139,13 @@ Trigger rollback or stop promotion when any of these occur:
 ### 7. Environment-specific workflow rules
 
 - Always set `environment: <name>` on the deployment job, not just on the workflow.
-- Use environment-specific parameter files such as `outputs/bicep-templates/parameters/dev.bicepparam`.
+- Use environment-specific, per-group parameter files such as `outputs/bicep-templates/parameters/dev/compute.bicepparam` (one subscription-scope deployment per `main.<group>.bicep`).
 - Keep build jobs environment-neutral when possible; apply environments only at deployment or promotion jobs.
 - Reference environment secrets and variables explicitly so reviewers can trace what changes between stages.
 
 ### 8. Edge Cases / Failure Modes
 
-- **Single subscription, separate resource groups:** keep `AZURE_SUBSCRIPTION_ID` shared and vary resource groups only.
+- Single subscription for all environments: keep `AZURE_SUBSCRIPTION_ID` shared; resource groups differ by the `<env>` token. The deploy identity's subscription-scope roles then span every environment, so prefer separate subscriptions for prod.
 - **Separate subscriptions per environment:** extend the convention to `AZURE_SUBSCRIPTION_ID_DEV`, `AZURE_SUBSCRIPTION_ID_STAGING`, and `AZURE_SUBSCRIPTION_ID_PROD` and document the exception.
 - **Hotfix deployment pressure:** do not bypass prod approvals; use an expedited but still approved `workflow_dispatch` path.
 - **Workflow missing `environment:` key:** GitHub protection rules will not fire; treat this as a release blocker.

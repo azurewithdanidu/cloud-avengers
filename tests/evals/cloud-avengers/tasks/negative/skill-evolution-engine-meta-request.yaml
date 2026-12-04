@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
+id: eval:negative/skill-evolution-engine-meta-request
+name: sdk-migration does not trigger on a skill-evolution-engine meta request
+description: Skill-maintenance requests belong to the skill-evolution-engine agent, not to the domain skill sdk-migration.
+tags:
+  - negative
+  - anti-trigger
+  - agent
+  - skill:sdk-migration
+  - agent:skill-evolution-engine
+inputs:
+  prompt: "The trigger description in one of our SKILL.md files is too vague; propose a diff to tighten it and add a negative eval."
+expected:
+  should_trigger: false
+graders:
+  - type: trigger
+    name: domain-skill-does-not-activate
+    config:
+      skill_path: "skills/sdk-migration"
+      mode: "negative"
+    weight: 1.0

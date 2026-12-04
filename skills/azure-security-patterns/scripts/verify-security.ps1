@@ -39,11 +39,11 @@
     Function App to check. Defaults to auto-discovery (first in RG).
 
 .EXAMPLE
-    .\verify-security.ps1 -ResourceGroup "rg-prod-migration"
+    .\verify-security.ps1 -ResourceGroup "rg-orders-data-prod-aue"
 
 .EXAMPLE
     .\verify-security.ps1 `
-        -ResourceGroup "rg-prod-migration" `
+        -ResourceGroup "rg-orders-data-prod-aue" `
         -StorageAccountName "prodmyappstor" `
         -KeyVaultName "prod-myapp-kv" `
         -FunctionAppName "prod-myapp-func"

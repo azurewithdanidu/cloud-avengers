@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
+id: eval:skill/rds-to-azure-databases/should-not-trigger
+name: rds-to-azure-databases stays silent on a data-migration request
+description: Validates rds-to-azure-databases does not trigger on a prompt that belongs to the overlapping sibling skill data-migration.
+tags:
+  - negative
+  - anti-trigger
+  - skill-core
+  - skill:rds-to-azure-databases
+inputs:
+  prompt: "Run the approved copy of the DynamoDB table into Cosmos DB and verify item counts."
+expected:
+  should_trigger: false
+graders:
+  - type: trigger
+    name: skill-does-not-activate-sibling
+    config:
+      skill_path: "skills/rds-to-azure-databases"
+      mode: "negative"
+    weight: 1.0

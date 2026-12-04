@@ -1,14 +1,15 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
 id: eval:skill/sdk-migration/should-trigger
-name: sdk-migration triggers on explicit request
-description: Validates sdk-migration triggers when directly requested.
+name: sdk-migration triggers on an implicit request
+description: Validates sdk-migration triggers from task wording alone; the prompt does not name the skill.
 tags:
   - smoke
   - trigger
   - skill-core
   - skill:sdk-migration
+  - agent:code-refactor
 inputs:
-  prompt: "Use the sdk-migration skill to migrate AWS SDK integrations to Azure SDK equivalents."
+  prompt: "Port these boto3 DynamoDB put_item and query calls to the azure-cosmos SDK."
 expected:
   should_trigger: true
 graders:
@@ -18,4 +19,3 @@ graders:
       skill_path: "skills/sdk-migration"
       mode: "positive"
     weight: 1.0
-

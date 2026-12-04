@@ -1,14 +1,15 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
 id: eval:skill/multi-env-strategy/should-trigger
-name: multi-env-strategy triggers on explicit request
-description: Validates multi-env-strategy triggers when directly requested.
+name: multi-env-strategy triggers on an implicit request
+description: Validates multi-env-strategy triggers from task wording alone; the prompt does not name the skill.
 tags:
   - smoke
   - trigger
   - skill-core
   - skill:multi-env-strategy
+  - agent:pipeline-builder-agent
 inputs:
-  prompt: "Use the multi-env-strategy skill to design dev/test/prod environment strategy for migration."
+  prompt: "Design how deployments promote from dev to staging to prod with required reviewers and environment secrets."
 expected:
   should_trigger: true
 graders:
@@ -18,4 +19,3 @@ graders:
       skill_path: "skills/multi-env-strategy"
       mode: "positive"
     weight: 1.0
-

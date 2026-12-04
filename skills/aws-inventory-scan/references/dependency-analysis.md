@@ -20,7 +20,7 @@
 
 ## Relationship Verb Vocabulary
 
-Use exactly these verbs in the dependency matrix:
+Use exactly these verbs for `relationship` in `dependency-graph.json` and for diagram edge labels:
 
 | Verb | Meaning |
 |---|---|

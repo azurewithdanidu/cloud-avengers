@@ -1,14 +1,15 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
 id: eval:skill/orchestration/should-trigger
-name: orchestration triggers on explicit request
-description: Validates orchestration triggers when directly requested.
+name: orchestration triggers on an implicit request
+description: Validates orchestration triggers from task wording alone; the prompt does not name the skill.
 tags:
   - smoke
   - trigger
   - skill-core
   - skill:orchestration
+  - agent:migration-project-manager
 inputs:
-  prompt: "Use the orchestration skill to coordinate migration phases and hand-offs between specialists."
+  prompt: "Run the AWS to Azure migration end to end and resume from the last completed phase."
 expected:
   should_trigger: true
 graders:
@@ -18,4 +19,3 @@ graders:
       skill_path: "skills/orchestration"
       mode: "positive"
     weight: 1.0
-

@@ -18,31 +18,35 @@ Follow this exact recovery workflow whenever a run starts with `resume <phase>` 
 
 ## Resume `architecture`
 
-- Require all Phase 1 artifacts to exist and be non-empty.
-- Re-check these paths before invoking the architect:
+- Require all Phase 1 artifacts to pass their gate, including `validate-inventory` exit 0 and a Phase 1 row that is not `BLOCKED`:
   - `outputs/aws-migration-artifacts/aws-inventory.json`
-  - `outputs/aws-migration-artifacts/architecture-diagram.mmd`
-  - `outputs/aws-migration-artifacts/dependency-matrix.csv`
-  - `outputs/aws-migration-artifacts/migration-assessment.md`
-- If any are missing, downgrade the run to `resume discovery` and record why.
+  - `outputs/aws-migration-artifacts/dependency-graph.json`
+  - `outputs/aws-migration-artifacts/assessment-report.md`
+  - `outputs/aws-migration-artifacts/unmapped-resources.md`
+- If any fail, downgrade the run to `resume discovery` and record why.
 
 ## Resume `parallel`
 
-- Require all Phase 2 artifacts to exist and be non-empty.
-- Re-check these paths before invoking any Phase 3 stream:
-  - `outputs/azure-architecture-output/design-document.md`
-  - `outputs/azure-architecture-output/architecture-diagram-azure.mmd`
-  - `outputs/azure-architecture-output/cost-comparison.md`
+- Require all Phase 2 artifacts to pass their gate:
+  - `outputs/azure-architecture-output/design-document.md` (headings match the template)
   - `outputs/azure-architecture-output/service-mapping.md`
+  - `outputs/azure-architecture-output/cost-comparison.md`
+  - `outputs/azure-architecture-output/architecture-diagram-azure.md`
+  - `outputs/azure-architecture-output/data-migration-plan.md`
 - Inspect Phase 3a, 3b, and 3c individually:
   - if two or three streams are incomplete, launch all incomplete streams in parallel
   - if exactly one stream is incomplete, rerun only that stream
   - if any stream is `❌`, repair or re-delegate only the failing stream unless the architecture artifact changed
 
+## Resume `deployment`
+
+- Require 3a, 3b, and 3c to pass their gates (re-run the validators; do not trust the rows).
+- Require the Azure subscription ID and target environment; ask the user if missing.
+- An existing `outputs/deployment/approval-record.md` is reused only if environment, subscription, region, templates, and a fresh what-if all match it. Otherwise start Phase 3d at the what-if step and collect fresh approval.
+
 ## Resume `validation`
 
-- Require all completed Phase 3 streams to pass artifact checks.
-- If any Phase 3 artifact is missing or invalid, do not run validation; route back to the failing stream.
-- Only when 3a, 3b, and 3c all pass may Phase 4 start.
+- Require Phase 3d `✅` and `outputs/deployment/deployment-log.md` ending with `Status: Succeeded`.
+- If Phase 3d is missing or failed, do not run validation; route back to `resume deployment`.
 
-Next: [Phase 3 parallel/serial decision](02-phase3-parallel-decision.md) or, if all of Phase 3 already passed, [Phase 4 validation loop](03-phase4-validation-loop.md).
+Next: [Phase 3 parallel/serial decision](02-phase3-parallel-decision.md) or, if all of Phase 3 already passed, Phase 3d, then the [Phase 4 validation loop](03-phase4-validation-loop.md).

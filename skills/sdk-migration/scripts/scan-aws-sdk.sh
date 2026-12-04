@@ -4,8 +4,9 @@
 # Usage:
 #   ./scan-aws-sdk.sh [path]
 #
-# Default path is the repository root's outputs/azure-functions directory.
-# Set exit code 1 if any AWS SDK residue is found so CI gates can block deployment.
+# Default path is outputs/azure-functions (relative to the current directory).
+# Exit codes: 0 no residue, 1 AWS SDK residue found (so CI gates can block
+# deployment), 2 usage error or path not found.
 #
 # Patterns detected:
 #   Python  : boto3, botocore, @boto3, AWS_*  (import/env pattern)
@@ -15,6 +16,20 @@
 #   Generic : AmazonS3Client, AmazonDynamoDB, KinesisClient etc.
 
 set -euo pipefail
+
+usage() {
+  echo "Usage: scan-aws-sdk.sh [path]   (default: outputs/azure-functions)"
+}
+
+case "${1:-}" in
+  -h|--help) usage; exit 0 ;;
+  -*) echo "ERROR: unknown option: $1" >&2; usage >&2; exit 2 ;;
+esac
+if [[ $# -gt 1 ]]; then
+  echo "ERROR: expected at most one path argument" >&2
+  usage >&2
+  exit 2
+fi
 
 SCAN_PATH="${1:-outputs/azure-functions}"
 

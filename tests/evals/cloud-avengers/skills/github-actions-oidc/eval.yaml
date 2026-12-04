@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/eval.schema.json
 name: cloud-avengers-github-actions-oidc-eval
-description: Skill-level eval suite for github-actions-oidc.
+description: Skill-level eval suite for github-actions-oidc (implicit positive trigger and sibling negative trigger).
 skill: github-actions-oidc
 version: "1.0"
 config:
@@ -16,4 +16,4 @@ metrics:
     description: github-actions-oidc trigger correctness.
 tasks:
   - "../../tasks/skills/github-actions-oidc/should-trigger.yaml"
-
+  - "../../tasks/skills/github-actions-oidc/should-not-trigger.yaml"

@@ -1,14 +1,23 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/microsoft/waza/v0.23.0/schemas/task.schema.json
 id: eval:skill/task-tracking/should-trigger
-name: task-tracking triggers on explicit request
-description: Validates task-tracking triggers when directly requested.
+name: task-tracking triggers on an implicit request
+description: Validates task-tracking triggers from task wording alone; the prompt does not name the skill.
 tags:
   - smoke
   - trigger
   - skill-core
   - skill:task-tracking
+  - agent:migration-project-manager
+  - agent:aws-discovery
+  - agent:azure-architect
+  - agent:iac-transformation
+  - agent:code-refactor
+  - agent:pipeline-builder-agent
+  - agent:azure-deployer
+  - agent:deployment-validation
+  - agent:skill-generator-agent
 inputs:
-  prompt: "Use the task-tracking skill to create and track migration tasks with dependencies."
+  prompt: "Update outputs/migration-task-plan.md to set Phase 2 to complete and record the open questions."
 expected:
   should_trigger: true
 graders:
@@ -18,4 +27,3 @@ graders:
       skill_path: "skills/task-tracking"
       mode: "positive"
     weight: 1.0
-

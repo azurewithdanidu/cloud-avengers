@@ -41,9 +41,9 @@ add_row() {
   local check="$1" result="$2" details="$3"
   ROWS+=("| $check | $result | $details |")
   case "$result" in
-    PASS) echo "  [PASS] $check — $details"; ((PASSED++))  ;;
-    FAIL) echo "  [FAIL] $check — $details"; ((FAILED++))  ;;
-    WARN) echo "  [WARN] $check — $details"; ((WARNINGS++)) ;;
+    PASS) echo "  [PASS] $check — $details"; PASSED=$((PASSED + 1))  ;;
+    FAIL) echo "  [FAIL] $check — $details"; FAILED=$((FAILED + 1))  ;;
+    WARN) echo "  [WARN] $check — $details"; WARNINGS=$((WARNINGS + 1)) ;;
   esac
 }
 
@@ -80,7 +80,7 @@ if [[ -n "$STORAGE_ACCOUNT_NAME" ]]; then
     && add_row "Storage publicNetworkAccess"          "PASS" "Disabled" \
     || add_row "Storage publicNetworkAccess"          "FAIL" "Value='$PNA' — must be Disabled"
 
-  BPA=$(echo "$STOR" | jq -r '.allowBlobPublicAccess // "unknown"')
+  BPA=$(echo "$STOR" | jq -r 'if .allowBlobPublicAccess == null then "unknown" else (.allowBlobPublicAccess | tostring) end')
   [[ "$BPA" == "false" ]] \
     && add_row "Storage allowBlobPublicAccess"        "PASS" "false" \
     || add_row "Storage allowBlobPublicAccess"        "FAIL" "Value='$BPA' — must be false"

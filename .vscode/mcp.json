@@ -1,0 +1,47 @@
+{
+  "inputs": [
+    {
+      "id": "awsProfile",
+      "type": "promptString",
+      "description": "AWS profile for the read-only discovery role (ReadOnlyAccess plus the deny policy in skills/aws-inventory-scan/references/read-only-access.md)"
+    },
+    {
+      "id": "awsRegion",
+      "type": "promptString",
+      "description": "Confirmed primary AWS region (no default)"
+    }
+  ],
+  "servers": {
+    "aws-mcp": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": [
+        "mcp-proxy-for-aws-cli@2.0.0",
+        "https://aws-mcp.us-east-1.api.aws/mcp",
+        "--profile",
+        "${input:awsProfile}",
+        "--metadata",
+        "AWS_REGION=${input:awsRegion}"
+      ]
+    },
+    "aws-knowledge-mcp": {
+      "type": "http",
+      "url": "https://knowledge-mcp.global.api.aws"
+    },
+    "microsoft-learn": {
+      "type": "http",
+      "url": "https://learn.microsoft.com/api/mcp"
+    },
+    "azure-mcp": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@azure/mcp@3.0.0",
+        "server",
+        "start",
+        "--read-only"
+      ]
+    }
+  }
+}
